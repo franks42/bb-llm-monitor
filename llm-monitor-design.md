@@ -204,8 +204,9 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - ~~Is the Keychain key oMLX's **main** API key?~~ Yes — verified 2026-12-08 against `~/.omlx/settings.json`
   `auth.api_key` (compared in-process, never displayed). oMLX has no sub keys.
 - Kitty graphics: which charts are worth real graphics vs. Unicode sparklines (§12.6)?
-- Which oMLX should the monitor watch by default: the dev build on 8124 (running now) or the Homebrew one on
-  8123? And for live tok/s on the dev build: give it a main API key, or turn on `skip_api_key_verification`
+- ~~Which oMLX should the monitor watch by default: the dev build on 8124 (running now) or the Homebrew one on
+  8123?~~ Decided: the dev build on 8124 (see Decisions).
+- For live tok/s on the dev build: give it a main API key, or turn on `skip_api_key_verification`
   (loopback only)? Either is a change to oMLX settings, so it's Frank's to make.
 
 ## 12. Launching
@@ -272,3 +273,4 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - 2026-12-08: Thermal level from `notifyutil` thermalpressurelevel, `pmset` for limits — no sudo, matches macOS "heavy".
 - 2026-12-08: Terminal target is libghostty-based (Rex, Ghostty); kitty graphics optional, auto-detected, Unicode fallback — real charts where possible, still works without.
 - 2026-12-08: GitHub repo is public (franks42/bb-llm-monitor) — Frank's call; fixtures and docs must stay secret-free.
+- 2026-12-08: Watch the patched oMLX dev build on 127.0.0.1:8124 (set in `~/.config/bb-llm-monitor/config.edn`) — it runs Qwen4 until the upstream PR lands; switch back to 8123 then. Code default stays 8123.

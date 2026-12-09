@@ -1,19 +1,44 @@
 (ns llm-monitor.main
   (:require [clojure.pprint :as pp]
             [llm-monitor.config :as config]
+            [llm-monitor.lock :as lock]
+            [llm-monitor.record :as record]
+            [llm-monitor.render.tty :as tty]
+            [llm-monitor.ring :as ring]
             [llm-monitor.sample :as sample]
             [llm-monitor.sources.macmon :as macmon]))
 
-(defn- parse-args
-  "--url URL overrides :omlx-url."
+(defn parse-args
+  "Flags: --url URL, --interval MS, --record [FILE], --json, and one
+  positional FILE (for `bb record`)."
   [args]
-  (loop [[a b & more :as args] args, opts {}]
+  (loop [[a & more] args, opts {}]
     (cond
-      (empty? args) opts
-      (= a "--url") (recur more (assoc opts :omlx-url b))
-      :else (throw (ex-info (str "unknown argument: " a) {})))))
+      (nil? a) opts
+      (= a "--url") (recur (rest more) (assoc opts :omlx-url (first more)))
+      (= a "--interval") (recur (rest more) (assoc opts :interval-ms (parse-long (first more))))
+      (= a "--json") (recur more (assoc opts :json? true))
+      (= a "--record") (if (and (first more) (not (.startsWith ^String (first more) "--")))
+                         (recur (rest more) (assoc opts :record (first more)))
+                         (recur more (assoc opts :record :default)))
+      (.startsWith ^String a "--") (throw (ex-info (str "unknown flag: " a) {}))
+      (:file opts) (throw (ex-info (str "unexpected argument: " a) {}))
+      :else (recur more (assoc opts :file a)))))
 
-(defn once [args]
+(defn- usage-error
+  "Print an ex-info's message (bad flags etc.) without a stack trace."
+  [f]
+  (fn [args]
+    (try (f args)
+         (catch clojure.lang.ExceptionInfo e
+           (binding [*out* *err*] (println "bb-llm-monitor:" (ex-message e)))
+           (System/exit 2)))))
+
+(defn- die [msg]
+  (binding [*out* *err*] (println msg))
+  (System/exit 1))
+
+(defn- once* [args]
   (let [cfg (config/load-config (parse-args args))]
     (when (:macmon? cfg)
       (macmon/start! (:interval-ms cfg))
@@ -23,3 +48,70 @@
       (finally
         (macmon/stop!)
         (shutdown-agents)))))
+
+(defn- run-loop
+  "Poll every interval until stop? returns true. on-sample gets the history."
+  [cfg on-sample stop?]
+  (let [interval (:interval-ms cfg)]
+    (loop [history []]
+      (let [t0 (System/currentTimeMillis)
+            s (sample/collect cfg (peek history))
+            history (ring/push history (:history cfg) s)]
+        (on-sample history)
+        (let [deadline (+ t0 interval)
+              stopped (loop []
+                        (cond (stop?) true
+                              (>= (System/currentTimeMillis) deadline) false
+                              :else (do (Thread/sleep 100) (recur))))]
+          (when-not stopped (recur history)))))))
+
+(defn- with-monitor
+  "Lock, start macmon, open the record file; always clean up."
+  [cfg body]
+  (when-let [pid (lock/acquire!)]
+    (die (str "bb-llm-monitor is already running (pid " pid "); lock " lock/lock-file)))
+  (let [rec (when-let [f (:record cfg)]
+              (record/open (if (= f :default) (record/default-file) f) (:json? cfg)))
+        cleanup (fn [] (macmon/stop!) (some-> rec record/close!) (lock/release!))]
+    (when (:macmon? cfg)
+      (macmon/start! (:interval-ms cfg))
+      (macmon/await-first! (+ (:interval-ms cfg) 1500)))
+    (try (body rec)
+         (finally (cleanup)))))
+
+(defn- tty* [args]
+  (let [cfg (config/load-config (dissoc (parse-args args) :file))]
+    (with-monitor cfg
+      (fn [rec]
+        (let [saved (tty/enter!)
+              restored (atom false)
+              restore! #(when (compare-and-set! restored false true) (tty/leave! saved))
+              size (atom (tty/term-size))
+              tick (atom 0)
+              quit (atom false)]
+          (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (restore!) (lock/release!) (macmon/stop!))))
+          (try
+            (run-loop cfg
+                      (fn [history]
+                        (when rec (record/append! rec (peek history)))
+                        (when (zero? (mod (swap! tick inc) 5)) (reset! size (tty/term-size)))
+                        (print (tty/frame (tty/lines history {:width (second @size) :recording (:file rec)})
+                                          (second @size)))
+                        (flush))
+                      (fn [] (when (#{\q \Q} (tty/key-pressed)) (reset! quit true)) @quit))
+            (finally (restore!)))))))
+  (shutdown-agents))
+
+(defn- record* [args]
+  (let [opts (parse-args args)
+        f (or (:file opts) (when (string? (:record opts)) (:record opts)) (record/default-file))
+        cfg (config/load-config (-> opts (dissoc :file) (assoc :record f)))]
+    (with-monitor cfg
+      (fn [rec]
+        (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (record/close! rec) (lock/release!) (macmon/stop!))))
+        (run-loop cfg (fn [history] (record/append! rec (peek history))) (constantly false)))))
+  (shutdown-agents))
+
+(def once (usage-error once*))
+(def tty (usage-error tty*))
+(def record (usage-error record*))

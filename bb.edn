@@ -1,8 +1,12 @@
 {:paths ["src"]
  :tasks
  {:requires ([llm-monitor.main :as main])
-  once   {:doc "Collect one sample and pretty-print it as EDN"
+  once   {:doc "Collect one sample and pretty-print it as EDN. [--url URL]"
           :task (main/once *command-line-args*)}
+  tty    {:doc "Full-screen panel, 1 s refresh, q quits. [--url URL] [--interval MS] [--record [FILE]] [--json]"
+          :task (main/tty *command-line-args*)}
+  record {:doc "Append one sample per tick to FILE (EDN, or JSONL for .jsonl/--json). [FILE] [--interval MS] [--json]"
+          :task (main/record *command-line-args*)}
   test   {:doc "Run parser tests against fixtures"
           :extra-paths ["test"]
           :requires ([llm-monitor.test-runner :as tr])

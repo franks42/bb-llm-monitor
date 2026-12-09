@@ -156,6 +156,16 @@ CPU 34%  GPU 97%  CPU 9 W  GPU 39 W  temp 82 °C   ▁▂▅▇█▇▇
 - Sparklines with `▁▂▃▄▅▆▇█` over the ring buffer; colors: green/yellow/red thresholds (pressure, thermal, swap > 0,
   model mem > 90% of ceiling).
 - No extra deps: write ANSI escapes directly; hide the cursor and restore it (and the screen) on exit/interrupt.
+- **As built (2026-12-08):** alternate screen + hidden cursor + `stty -icanon -echo min 0`; each frame wrapped
+  in synchronized output (`CSI ? 2026 h/l`), lines cleared to end and cut to the pane width (a cut line loses
+  its colors). `q` quits; Ctrl-C / SIGTERM run a shutdown hook — both verified to restore `icanon echo` and
+  the main screen, stop `macmon` and remove the lock. Terminal size re-read every 5 ticks. Rows: oMLX header,
+  gen/prefill (live from the admin API, else session averages and a "live n/a" note), last completed request
+  (from `/api/status` deltas), model memory bar, macOS memory, thermal, CPU/GPU/power, temps/fans + GPU
+  sparkline, clock + recording file. `lines` is pure and tested (`test/llm_monitor/render/tty_test.clj`).
+- **Measured overhead (60 s, idle machine, oMLX idle):** bb ≈ 0.9% of one core, `macmon pipe -i 1000` ≈ 1.4%,
+  per-tick commands (sysctl, vm_stat, notifyutil every tick; pmset every 5 s) ≈ 0.3% → **≈ 2.6% of one core**
+  (≈ 0.15% of the 18-core machine). Over the < 1% target, mostly `macmon` — see §11.
 
 ## 7. Web dashboard (phase 2)
 
@@ -175,7 +185,8 @@ bb-llm-monitor/
     config.clj  keychain.clj  sample.clj  ring.clj
     sources/omlx.clj  sources/mem.clj  sources/therm.clj  sources/macmon.clj
     render/tty.clj  render/web.clj (phase 2)
-    record.clj  main.clj
+    record.clj  lock.clj  util.clj  main.clj
+  rex/llm-monitor.lua       ; Rex action llm_monitor (loaded from ~/.config/rex/init.lua)
   resources/public/         ; phase 2 page
   test/llm_monitor/...      ; parser tests
   test/fixtures/            ; captured real outputs (redact nothing sensitive is in them; check)
@@ -189,6 +200,14 @@ bb-llm-monitor/
    Validate during a real benchmark: tok/s tracks what oMLX reports; THROTTLED appears under sustained load.
 3. **`bb record`:** run during one of Frank's benchmark rounds; samples line up with the run timeline.
 4. **`bb web`** (phase 2) after Frank reviews 1–3.
+
+Status 2026-12-08 (night):
+- [x] 1 — sources + `bb once`, oMLX up (dev build) and down; tests pass. Gap: no oMLX fixture *under load*.
+- [ ] 2 — `bb tty` built and verified for exit/restore, narrow panes, Rex action. Not yet: 10-min soak, the
+  < 1% CPU target (≈ 2.6% measured), real-benchmark validation (needs a model loaded and the admin API).
+- [ ] 3 — `bb record FILE` and `bb tty --record [FILE]` built (EDN, or JSONL for `.json(l)`/`--json`; default
+  file `~/.local/state/bb-llm-monitor/<timestamp>.jsonl`); verified the key never appears in a recording.
+  Not yet: a run during a benchmark.
 
 ## 10. Git
 
@@ -214,6 +233,11 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
   8123?~~ Decided: the dev build on 8124 (see Decisions).
 - For live tok/s on the dev build: give it a main API key, or turn on `skip_api_key_verification`
   (loopback only)? Either is a change to oMLX settings, so it's Frank's to make.
+  (Meanwhile the monitor backs off 5 min after a 401/403, because each refusal is a WARNING in oMLX's log.)
+- CPU target: ≈ 2.6% of one core measured, 1.4% of it `macmon`. Options: run `macmon` at 2 s (`-i 2000`)
+  while the rest stays at 1 s; relax the target to "< 3% of one core"; or accept as is. Which?
+- May I load a model and send test requests to the dev oMLX to capture busy fixtures and check live tok/s?
+  (Loads Qwen4 into memory; swap was already ~15.5 GB of 17 GB.)
 
 ## 12. Launching
 
@@ -282,3 +306,7 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - 2026-12-08: Watch the patched oMLX dev build on 127.0.0.1:8124 (set in `~/.config/bb-llm-monitor/config.edn`) — it runs Qwen4 until the upstream PR lands; switch back to 8123 then. Code default stays 8123.
 - 2026-12-08: Rex key `shift+cmd+m` → `llm_monitor` — Frank's pick.
 - 2026-12-08: macmon 0.12.2 installed (Homebrew) and used as one long-running `macmon pipe` child — Frank approved; CPU/GPU/power/temps without sudo.
+- 2026-12-08: Back off 5 min after the admin API refuses the key — each refusal is a WARNING in oMLX's log.
+- 2026-12-08: `pmset -g therm` polled every 5 s, notifyutil every tick — pmset is the costliest command, limits change slowly.
+- 2026-12-08: Lock file `~/.local/state/bb-llm-monitor/monitor.lock` for `tty` and `record` — one poller per machine.
+- 2026-12-08: Recording format follows the file: `.json`/`.jsonl` or `--json` → JSONL, else EDN — `bb record FILE` stays EDN by default as the spec says, `--record` defaults to JSONL.

@@ -36,10 +36,25 @@
                (and cpu-scheduler-limit (< cpu-scheduler-limit 100))
                (and thermal-warning (pos? thermal-warning)))))
 
+(def pmset-every-ms
+  "pmset is the costliest per-tick command (~3 ms CPU) and its limits change
+  slowly; the pressure level (notifyutil) is still read every tick."
+  5000)
+
+(defonce ^:private pmset-cache (atom {:at 0 :result nil}))
+
+(defn- pmset-cached []
+  (let [{:keys [at result]} @pmset-cache
+        now (System/currentTimeMillis)]
+    (if (and result (< (- now at) pmset-every-ms))
+      result
+      (:result (reset! pmset-cache {:at now
+                                    :result (u/try-source (parse-pmset (u/sh-out "pmset" "-g" "therm")))})))))
+
 (defn collect []
   (let [[l l-err] (u/try-source (parse-pressure-level
                                  (u/sh-out "notifyutil" "-g" "com.apple.system.thermalpressurelevel")))
-        [p p-err] (u/try-source (parse-pmset (u/sh-out "pmset" "-g" "therm")))
+        [p p-err] (pmset-cached)
         m (into {} (remove (comp nil? val)) (merge l p))]
     {:value (when (or l p) (assoc m :throttled? (throttled? m)))
      :error (some->> [l-err p-err] (remove nil?) seq (str/join "; "))}))

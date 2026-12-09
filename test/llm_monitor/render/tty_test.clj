@@ -1,0 +1,48 @@
+(ns llm-monitor.render.tty-test
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is]]
+            [llm-monitor.render.tty :as tty]))
+
+(deftest sparkline
+  (is (= "▁▄█" (tty/sparkline [0 50 100] 10)))
+  (is (= " █" (tty/sparkline [nil 3] 10)))
+  (is (= 3 (count (tty/sparkline (range 100) 3)))))
+
+(deftest formatting
+  (is (= "4.7k" (tty/fmt-tps 4700)))
+  (is (= "118" (tty/fmt-tps 118.4)))
+  (is (= "n/a" (tty/fmt-tps nil)))
+  (is (= "1.5 GB" (tty/fmt-bytes (* 1.5 1024 1024 1024)))))
+
+(def up-sample
+  {:ts 1796800000000
+   :omlx {:up? true :version "0.8.6rc1" :models ["Qwen4"] :active 1 :waiting 0 :cache-efficiency 0.97
+          :admin? true :gen-tps 118.4 :prefill-tps 4700.0 :mem-used 49303441408 :mem-max 120000000000
+          :completed {:requests 1 :prompt-tokens 200 :completion-tokens 30 :cached-tokens 100}}
+   :mem {:pressure :normal :swap-used 0 :wired 1 :compressed 1 :free 1}
+   :therm {:level :heavy :level-n 2 :throttled? true}
+   :hw {:cpu-pct 34.0 :gpu-pct 97.0 :cpu-w 9.1 :gpu-w 38.5 :cpu-temp-c 82.0 :gpu-temp-c 80.0 :fans-rpm [2000 2100]}
+   :errors {}})
+
+(deftest panel
+  (let [text (tty/strip-ansi (str/join "\n" (tty/lines [up-sample] {:width 100})))]
+    (is (str/includes? text "118 tok/s"))
+    (is (str/includes? text "4.7k"))
+    (is (str/includes? text "cache 97%"))
+    (is (str/includes? text "THROTTLED"))
+    (is (str/includes? text "30 out, 200 in, 100 cached"))))
+
+(deftest degraded
+  (let [s {:ts 1796800000000 :omlx {:up? false} :mem nil :therm nil :hw nil
+           :errors {:omlx "status: not reachable" :hw "not installed"}}
+        text (tty/strip-ansi (str/join "\n" (tty/lines [s] {:width 100})))]
+    (is (str/includes? text "DOWN"))
+    (is (str/includes? text "n/a"))))
+
+(deftest panel-fits-width
+  (doseq [l (tty/lines [up-sample] {:width 100})]
+    (is (<= (tty/visible-length l) 100) l)))
+
+(deftest fit-cuts
+  (is (= "abc" (tty/fit "abc" 10)))
+  (is (= "ab" (tty/fit (tty/green "abc") 2))))

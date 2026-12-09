@@ -16,5 +16,9 @@ Design and decisions: [llm-monitor-design.md](llm-monitor-design.md).
 ## Use
 
 - `bb once [--url URL]` — one sample as EDN.
+- `bb tty [--url URL] [--interval MS] [--record [FILE]] [--json]` — full-screen panel; `q` quits.
+- `bb record [FILE] [--interval MS] [--json]` — append one sample per tick (EDN, or JSONL for `.jsonl`/`--json`).
+  Without FILE: `~/.local/state/bb-llm-monitor/<timestamp>.jsonl`.
+- Only one `tty`/`record` runs at a time (lock in `~/.local/state/bb-llm-monitor/`).
 - `bb test` — parser tests against fixtures.
 - Rex: `rex do llm_monitor` opens (or focuses) the monitor pane below the current one.

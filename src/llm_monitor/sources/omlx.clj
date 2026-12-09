@@ -91,6 +91,27 @@
 
 ;; --- collect
 
+(def auth-backoff-ms
+  "After the admin endpoint refuses us (401/403), wait this long before asking
+  again: every refusal is a WARNING line in oMLX's log."
+  (* 5 60 1000))
+
+(defonce ^:private activity-state (atom {:refused-until 0}))
+
+(defn- activity
+  "[parsed-activity error]; skips the request while backing off."
+  [omlx-url k]
+  (let [now (System/currentTimeMillis)
+        until (:refused-until @activity-state)]
+    (if (< now until)
+      [nil (str "admin API refused the key; retry in " (quot (- until now) 1000) " s")]
+      (try
+        [(parse-activity (get-json (str omlx-url "/admin/api/activity") k)) nil]
+        (catch Exception e
+          (when (#{401 403} (:status (ex-data e)))
+            (swap! activity-state assoc :refused-until (+ now auth-backoff-ms)))
+          [nil (u/error-message e)])))))
+
 (defn collect
   "prev is the previous :omlx value (for deltas)."
   [{:keys [omlx-url keychain-service]} prev]
@@ -100,7 +121,7 @@
     (if-not status
       {:value {:up? false}
        :error (redact (str "status: " s-err (when-not k " (no API key in Keychain)")))}
-      (let [[act a-err] (u/try-source (parse-activity (get-json (str omlx-url "/admin/api/activity") k)))]
+      (let [[act a-err] (activity omlx-url k)]
         {:value (cond-> (merge status act)
                   true (assoc :admin? (some? act))
                   true (assoc :completed (completed-delta prev status)))

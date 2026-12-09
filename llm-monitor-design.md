@@ -235,13 +235,14 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
   redraw every 2–5 s?
 - ~~Which oMLX should the monitor watch by default: the dev build on 8124 (running now) or the Homebrew one on
   8123?~~ Decided: the dev build on 8124 (see Decisions).
-- For live tok/s on the dev build: give it a main API key, or turn on `skip_api_key_verification`
-  (loopback only)? Either is a change to oMLX settings, so it's Frank's to make.
+- ~~For live tok/s on the dev build: give it a main API key, or turn on `skip_api_key_verification`
+  (loopback only)? Either is a change to oMLX settings, so it's Frank's to make.~~ Frank: turn on skip
+  (2026-12-09). Set in `~/.omlx-dev/settings.json`; takes effect when the dev server restarts.
   (Meanwhile the monitor backs off 5 min after a 401/403, because each refusal is a WARNING in oMLX's log.)
 - CPU target: ≈ 2.6% of one core measured, 1.4% of it `macmon`. Options: run `macmon` at 2 s (`-i 2000`)
   while the rest stays at 1 s; relax the target to "< 3% of one core"; or accept as is. Which?
-- May I load a model and send test requests to the dev oMLX to capture busy fixtures and check live tok/s?
-  (Loads Qwen4 into memory; swap was already ~15.5 GB of 17 GB.)
+- ~~May I load a model and send test requests to the dev oMLX to capture busy fixtures and check live tok/s?
+  (Loads Qwen4 into memory; swap was already ~15.5 GB of 17 GB.)~~ Frank: yes (2026-12-09).
 
 ## 12. Launching
 
@@ -329,3 +330,5 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - 2026-12-08: Recording format follows the file: `.json`/`.jsonl` or `--json` → JSONL, else EDN — `bb record FILE` stays EDN by default as the spec says, `--record` defaults to JSONL.
 - 2026-12-08: Fixed tick cadence (deadline += interval; skip ahead when late) — the sleep-after-work loop drifted ~8%.
 - 2026-12-08: Kitty charts drawn in-process (RGBA canvas, zlib, base64 chunks), no image library — Babashka has no ImageIO; Rex supports the protocol.
+- 2026-12-09: Dev oMLX gets `skip_api_key_verification` on (loopback bind) — Frank's choice, for live tok/s from the admin API without a key.
+- 2026-12-09: `~/.local/bin/llm-mon` symlinks `bin/llm-mon` — on PATH for any terminal.

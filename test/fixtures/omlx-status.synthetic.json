@@ -1,0 +1,10 @@
+{"status": "ok", "version": "0.8.6rc1", "uptime_seconds": 1234.5,
+ "models_discovered": 7, "models_loaded": 1, "models_loading": 0,
+ "default_model": "Qwen4-35B-A3B-oQ6e-mtp",
+ "loaded_models": ["Qwen4-35B-A3B-oQ6e-mtp"],
+ "total_requests": 42, "active_requests": 1, "waiting_requests": 0,
+ "total_prompt_tokens": 500000, "total_completion_tokens": 40000, "total_cached_tokens": 485000,
+ "cache_efficiency": 97.0, "avg_prefill_tps": 4700.2, "avg_generation_tps": 118.4,
+ "model_memory_used": 49303441408, "model_memory_max": 120000000000,
+ "model_memory_used_formatted": "45.9GB", "model_memory_max_formatted": "111.8GB",
+ "custom_kernels": {}, "ane_prefill": {"patch_available": false, "configured_models": 0, "models": []}}

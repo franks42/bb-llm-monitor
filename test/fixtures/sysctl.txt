@@ -1,0 +1,3 @@
+1
+total = 17408.00M  used = 15924.50M  free = 1483.50M  (encrypted)
+137438953472

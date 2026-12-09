@@ -1,0 +1,260 @@
+# `bb-llm-monitor` — design and architecture
+
+Owner: Frank (franks42). Location: `~/Development/bb-llm-monitor` (new, local). Written 2026-12-08 as the
+hand-off spec (`HANDOFF.md`); now the living design doc: design ideas go in their sections, architecture
+decisions in `## Decisions` (dated, one line each, with a short why), unresolved items in §11.
+
+A small Babashka tool that shows **live local-LLM inference and machine health** on Frank's MacBook Pro
+M5 Max (128 GB, macOS 27.x) while agents (Swival, Claude Code, …) run against oMLX. It runs alongside them;
+it never modifies oMLX, Swival or system settings.
+
+---
+
+## 1. Goals and non-goals
+
+**Goals**
+- One-glance terminal panel, refreshed every second: oMLX activity and tok/s, prompt-cache efficiency, model
+  memory vs oMLX's ceiling, macOS memory pressure and swap, thermal throttling, CPU/GPU load, power and temps.
+- `--record` mode that appends samples to a file, to correlate benchmark speed with heat and memory.
+- Later: a browser dashboard (Scittle + Replicant + Web Awesome) fed by server-sent events; possibly Rex/membrane panes.
+
+**Non-goals**
+- No sudo / root, no `powermetrics`. No writes to any server or system setting. No network access beyond
+  `127.0.0.1`. No external JVM/Clojure deps in phase 1 (Babashka built-ins only).
+
+## 2. Hard rules
+
+- Every server this tool starts binds **127.0.0.1** only (configurable port, never `0.0.0.0` by default).
+- The oMLX API key comes from the macOS Keychain, never from argv, never printed, never logged, never written to
+  the record file. Redact it in any error output.
+- Read-only: only HTTP `GET` to oMLX, only read-only commands (`sysctl -n …`, `vm_stat`, `pmset -g therm`, `macmon`).
+- Overhead target: < 1% CPU on average at a 1 s interval. Don't spawn more than one process per source per tick;
+  keep `macmon` as one long-running child.
+- Every source degrades gracefully: if oMLX is down or `macmon` isn't installed, show "n/a" and keep going.
+
+## 3. Data sources (verify every command and field on the Mac before relying on it)
+
+### 3.1 oMLX `GET /api/status`
+- URL: `http://127.0.0.1:8123/api/status` (port configurable; Frank runs 8123), header
+  `Authorization: Bearer <key>`.
+- Documented in oMLX's code (`omlx/server.py`) as the "Lightweight status endpoint for external tool polling
+  (statuslines, scripts)". Fields seen in the code at 0.8.5/main:
+  `status, version, uptime_seconds, models_discovered, models_loaded, models_loading, default_model,
+  loaded_models, total_requests, active_requests, waiting_requests, total_prompt_tokens,
+  total_completion_tokens, total_cached_tokens, cache_efficiency, avg_prefill_tps, avg_generation_tps,
+  model_memory_used, model_memory_max (+ _formatted variants), custom_kernels, ane_prefill`.
+- `avg_*_tps` are **session averages**. Derive live numbers from deltas between ticks:
+  - `gen_tps = Δtotal_completion_tokens / Δt`
+  - `prefill_tps = (Δtotal_prompt_tokens − Δtotal_cached_tokens) / Δt` (only meaningful while requests are active;
+    totals may update only when a request finishes — verify and label accordingly).
+- Capture a real response into `test/fixtures/omlx-status.json` and build parsing against it.
+- `/admin/api/activity` (per-model `memory_pressure`, `pressure_level`, prefill progress) needs **admin** auth —
+  out of scope for phase 1; note how admin auth works if it's cheap to find out.
+- **Findings (2026-12-08, from omlx 0.8.6rc1 source):**
+  - Token totals update **only when a request finishes** (`ServerMetrics.record_request_complete`); so
+    deltas of `/api/status` totals say what completed, not live speed. Kept as `:completed` in the sample.
+  - `/admin/api/activity` accepts the **main** API key as `Authorization: Bearer` (sub keys are refused), or
+    no auth when `skip_api_key_verification` is on with a loopback bind. Per model it lists `generating` rows
+    (`generated_tokens`, `tokens_per_second` — a recent rate) and `prefilling` rows (`processed`, `total`,
+    `speed`, `eta`), plus `memory_pressure`. That is the live source: `:gen-tps` / `:prefill-tps` are sums
+    over those rows. Polled each tick as a second in-process GET; if it fails, live rates show n/a.
+  - With no key configured in oMLX and a loopback bind, `/api/status` needs no key at all.
+
+### 3.2 macOS memory (no sudo)
+- `sysctl -n kern.memorystatus_vm_pressure_level` → 1 normal, 2 warning, 4 critical (verify values).
+- `sysctl -n vm.swapusage` → parse total/used/free.
+- `sysctl -n hw.memsize`, and `vm_stat` (page size in its header line) → free, active, inactive, wired,
+  compressed (occupied by compressor), purgeable.
+- Batch the `sysctl` calls into one process per tick (`sysctl -n a b c`).
+
+### 3.3 Thermal (no sudo)
+- `pmset -g therm` → CPU speed / scheduler limits and thermal warning level. Capture fixtures in normal and in
+  "heavy" state (Frank's benchmarks reach heavy pressure after ~2.5 min of full load). Show a clear THROTTLED marker.
+- Added 2026-12-08: `notifyutil -g com.apple.system.thermalpressurelevel` gives the level macOS reports to
+  apps (0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping) — the "heavy" Frank sees. Primary signal;
+  `pmset -g therm` adds the CPU limits. On this Mac, idle, `pmset` prints only "No … recorded" notes, so the
+  throttled format is still unverified (needs a fixture under load).
+
+### 3.4 CPU/GPU/power/temps via `macmon` (optional, no sudo)
+- `macmon` (github.com/vladkens/macmon, Homebrew) reads Apple Silicon counters without root.
+  **Before installing:** show Frank the formula/source and version; he approves the install.
+- Run one long-lived child, e.g. `macmon pipe -i 1000` (check `macmon pipe --help` for the real flags), read one
+  JSON object per line, keep the latest. Fields to look for (verify): CPU/GPU usage and frequency, CPU/GPU/ANE
+  power, temperatures, RAM/swap.
+- If absent: hide the section, print a one-line hint.
+
+### 3.5 Agent activity (phase 3, optional)
+- Swival sessions via Frank's `bb-a2a-cli` (A2A streaming events), or Swival's herdr state reporting. Design only
+  after phases 1–2 are solid; ask Frank first.
+
+## 4. Data model
+
+Each tick produces one EDN map; keep a ring buffer (atom, default 600 samples = 10 min).
+
+```clojure
+{:ts 1796760000123                ; epoch ms
+ :omlx {:up? true :version "0.8.6rc1" :models ["Qwen4-35B-A3B-oQ6e-mtp"]
+        :active 1 :waiting 0 :gen-tps 118.4 :prefill-tps nil
+        :cache-efficiency 0.97 :mem-used 49303441408 :mem-max 120000000000
+        :kernels {...} :ane-prefill {...}}
+ :mem  {:pressure :normal :swap-used 0 :wired ... :compressed ... :free ...}
+ :therm {:level :nominal :cpu-speed-limit 100 :throttled? false}
+ :hw   {:cpu-pct 34.0 :gpu-pct 97.0 :cpu-w 9.1 :gpu-w 38.5 :temp-c 82.0}   ; from macmon, or nil
+ :errors {:macmon "not installed"}}
+```
+
+Keys are kebab-case keywords; raw source responses never go into the sample (they may contain secrets/noise).
+
+## 5. Commands (bb.edn tasks)
+
+| Task | What it does |
+|---|---|
+| `bb once` | Collect one sample and pretty-print it as EDN (debugging; mirrors bb-nrepl-cli's EDN output style). |
+| `bb tty` | Full-screen terminal panel, 1 s refresh, `q`/Ctrl-C to quit (restore the terminal). |
+| `bb record FILE [--interval MS]` | Append one EDN (or JSONL with `--json`) sample per tick; prints nothing else. |
+| `bb web [--port 8130]` | Phase 2: http-kit server on 127.0.0.1, `/` page + `/events` SSE stream of samples. |
+| `bb test` | Run parser tests against fixtures. |
+
+Config: `~/.config/bb-llm-monitor/config.edn` with defaults when absent:
+```clojure
+{:omlx-url "http://127.0.0.1:8123"
+ :keychain-service "omlx-api-key"     ; read with: security find-generic-password -s <svc> -w
+ :interval-ms 1000
+ :history 600
+ :macmon? true
+ :web-port 8130}
+```
+Setup step for Frank (interactive; he types the key): `security add-generic-password -s omlx-api-key -a "$USER" -w`
+(prompts for the value). Never pass the key on the command line yourself.
+
+## 6. Terminal panel (phase 1)
+
+Layout (about 100×24), plain ANSI, redraw in place:
+
+```
+oMLX 0.8.6rc1  Qwen4-35B-A3B-oQ6e-mtp   active 1  waiting 0   cache 97%
+gen   118 tok/s  ▂▃▅▇▇▆▇█▇▆▅▆▇   prefill 4.7k tok/s (last)
+model mem 46.1 / 120.0 GB  ███████████████░░░░░░░░░░░░░░  38%
+macOS pressure NORMAL   swap 0 B   wired 52 GB  compressed 3 GB
+thermal NOMINAL (CPU limit 100%)            ← red "THROTTLED" when limited
+CPU 34%  GPU 97%  CPU 9 W  GPU 39 W  temp 82 °C   ▁▂▅▇█▇▇
+```
+- Sparklines with `▁▂▃▄▅▆▇█` over the ring buffer; colors: green/yellow/red thresholds (pressure, thermal, swap > 0,
+  model mem > 90% of ceiling).
+- No extra deps: write ANSI escapes directly; hide the cursor and restore it (and the screen) on exit/interrupt.
+
+## 7. Web dashboard (phase 2)
+
+- `org.httpkit.server` (built into bb), bind 127.0.0.1, `/events` = text/event-stream of samples as JSON.
+- Page built from Frank's template `~/Development/scittle-replicant-webawesome-kitchensink` (Scittle + Replicant +
+  Web Awesome, no build step): cards per section, SVG sparklines/line charts drawn in Replicant.
+- Ask Frank before adding any CDN dependency the template doesn't already use.
+
+## 8. Project layout
+
+```
+bb-llm-monitor/
+  bb.edn
+  README.md                 ; usage, setup (Keychain, macmon), screenshots later
+  llm-monitor-design.md     ; this file (design + architecture decisions)
+  src/llm_monitor/
+    config.clj  keychain.clj  sample.clj  ring.clj
+    sources/omlx.clj  sources/mem.clj  sources/therm.clj  sources/macmon.clj
+    render/tty.clj  render/web.clj (phase 2)
+    record.clj  main.clj
+  resources/public/         ; phase 2 page
+  test/llm_monitor/...      ; parser tests
+  test/fixtures/            ; captured real outputs (redact nothing sensitive is in them; check)
+```
+
+## 9. Milestones and acceptance
+
+1. **Sources + `bb once`:** each source parsed from fixtures and live; `bb once` prints a correct sample with oMLX
+   up and with oMLX stopped. Tests pass.
+2. **`bb tty`:** stable 1 s refresh for 10 min, < 1% CPU (check with `top`), clean exit restores the terminal.
+   Validate during a real benchmark: tok/s tracks what oMLX reports; THROTTLED appears under sustained load.
+3. **`bb record`:** run during one of Frank's benchmark rounds; samples line up with the run timeline.
+4. **`bb web`** (phase 2) after Frank reviews 1–3.
+
+## 10. Git
+
+`git init`, commit per milestone with clear messages. No remote yet — Frank will create a GitHub repo
+(probably private) and add it; then push. Don't create the remote repo yourself.
+
+## 11. Open questions to resolve while building (report answers to Frank)
+
+- ~~Do oMLX's token totals update during a request or only at the end?~~ Only at the end — see §3.1 findings.
+- ~~How does `/admin/api/activity` authenticate, and is it worth it?~~ Main API key as Bearer; yes, it is the
+  live source — see §3.1 findings.
+- Exact `macmon pipe` flags and JSON fields on the installed version. (Waiting on install approval:
+  Homebrew core formula `macmon` 0.12.2, MIT, github.com/vladkens/macmon.)
+- `pmset -g therm` output in normal vs heavy states on macOS 27. (Normal captured; heavy needs a benchmark run.)
+- ~~Recording default~~ — decided: only with `--record`.
+- ~~Rex integration OK?~~ — approved; action added. **Which key** for `llm_monitor`? Proposed `shift+cmd+m`
+  (only `shift+cmd+a`/leaf_ask is bound in Frank's config; Rex's built-in client keys not checked yet).
+- Is the Keychain key oMLX's **main** API key? The admin activity endpoint refuses sub keys.
+- Kitty graphics: which charts are worth real graphics vs. Unicode sparklines (§12.6)?
+
+## 12. Launching
+
+### 12.1 One monitor per machine
+- oMLX's `/api/status` reports server-wide totals; it can't attribute requests or tokens to a client. Memory,
+  thermal and `macmon` numbers are machine-wide too. So there is **one monitor per Mac running oMLX**, shared
+  by all clients (Swival, pi, Claude Code, …). Placing it next to a client pane is only a display choice.
+- Singleton: the monitor takes a lock file (e.g. `~/.local/state/bb-llm-monitor/monitor.lock` with its pid)
+  so two copies never poll at once; a second start reports the running one and exits.
+
+### 12.2 Finding oMLX
+- URL from `:omlx-url` in `~/.config/bb-llm-monitor/config.edn` (default `http://127.0.0.1:8123`);
+  `--url` overrides it for one run. No discovery.
+- The monitor runs on the same Mac as oMLX (memory/thermal/`macmon` are local). If oMLX ever runs on another
+  machine, run the monitor there and show it here with `rex -S HOST split … -- bb tty`.
+
+### 12.3 Live data and recording
+- `bb tty` keeps the last `:history` samples (default 10 min) in memory only.
+- `bb tty --record [FILE]` also appends samples; without FILE it writes
+  `~/.local/state/bb-llm-monitor/<start-timestamp>.jsonl`, one file per run. `bb record FILE` stays the
+  headless variant.
+
+### 12.4 Rex pane
+- The monitor knows nothing about Rex: `bb tty` draws to its own terminal and works in any terminal.
+- Rex starts it in a split beside the current pane:
+  ```sh
+  rex split -b "$REX_BLOCK" --split=below --ratio 25 --label llm-monitor -- bb tty
+  ```
+- Find-or-split: if a pane labelled `llm-monitor` already exists, move it next to the current pane
+  (`rex move`) or focus it, instead of starting a second copy.
+
+### 12.5 Rex command
+- A custom action via `rex.action` in `~/.config/rex/init.lua`: `rex do llm_monitor` does the find-or-split
+  beside the focused pane; `rex.bind` gives it a key. Check the Lua API in the Rex docs before writing it.
+- A small shell wrapper (`llm-mon`) runs the same logic outside an action (scripts, other terminals).
+- Not auto-started when a client starts: with one shared monitor, an explicit key / `rex do` is simpler
+  and predictable.
+- Implemented 2026-12-08 in `rex/llm-monitor.lua` (in this repo), loaded from `~/.config/rex/init.lua` by a
+  marked `bb-llm-monitor` block: `dofile(".../rex/llm-monitor.lua").setup({ key = nil })`. Finds a pane
+  labelled `llm-monitor` in the session and focuses it, else `rex.session.new_split` below the focused pane
+  (ratio 0.25, focus stays on the client). Args: `ratio`, and `command` (placeholder, for testing placement).
+  Runs `bb --config <repo>/bb.edn tty`. Key: pass `key = "…"` to `setup` once chosen.
+
+### 12.6 Terminal and graphics
+- Not Rex-specific, but not "any terminal" either: target a **modern libghostty-based terminal** (Rex,
+  Ghostty) — truecolor, Unicode block/braille glyphs, synchronized output (`CSI ? 2026 h/l`) for flicker-free
+  redraws.
+- **Kitty graphics protocol optional, used when available:** detect at startup by sending a graphics query
+  (`ESC _G i=31,s=1,v=1,a=q,t=d,f=24;AAAA ESC \`) followed by a DA1 request (`ESC [ c`); a graphics reply
+  before the DA1 reply means supported. With it: real line charts (tok/s, temps, memory) rendered as PNG/RGBA
+  images in place of sparklines. Without it: Unicode sparklines (§6). A `--no-graphics` flag forces the fallback.
+- Graphics are phase-1.5: `bb tty` ships with Unicode first, then adds the kitty path behind detection.
+
+## Decisions
+
+- 2026-12-08: Renamed `HANDOFF.md` → `llm-monitor-design.md`; it is the living design + decisions doc.
+- 2026-12-08: One monitor per oMLX machine, shared by all clients — `/api/status` is server-wide, no per-client attribution.
+- 2026-12-08: The monitor is terminal-agnostic; Rex only hosts it in a pane — keeps it usable anywhere and Rex glue thin.
+- 2026-12-08: No auto-start with clients; launch explicitly via Rex action/key or wrapper — one shared instance.
+- 2026-12-08: Recording only with `--record` — no files written unless asked.
+- 2026-12-08: Rex action `llm_monitor` added; its Lua lives in this repo, `init.lua` only loads it — versioned with the project.
+- 2026-12-08: Live tok/s from `/admin/api/activity` (main key) rather than `/api/status` deltas — totals only move when a request ends.
+- 2026-12-08: Thermal level from `notifyutil` thermalpressurelevel, `pmset` for limits — no sudo, matches macOS "heavy".
+- 2026-12-08: Terminal target is libghostty-based (Rex, Ghostty); kitty graphics optional, auto-detected, Unicode fallback — real charts where possible, still works without.

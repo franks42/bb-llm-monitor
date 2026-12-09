@@ -1,0 +1,9 @@
+{"active_models": {"models": [
+  {"id": "Qwen4-35B-A3B-oQ6e-mtp", "active_requests": 2, "waiting_requests": 0,
+   "generating": [{"request_id": "a", "elapsed_seconds": 3.2, "generated_tokens": 380,
+                   "tokens_per_second": 117.5, "last_activity_age_seconds": 0.01,
+                   "prompt_tokens": 12000, "max_tokens": null}],
+   "prefilling": [{"request_id": "b", "processed": 8192, "total": 30000, "speed": 4650.0, "eta": 4.7}],
+   "waiting": []}],
+  "model_memory_used": 49303441408, "model_memory_max": 120000000000,
+  "memory_pressure": {"enabled": true, "current_bytes": 49303441408}}}

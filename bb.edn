@@ -1,0 +1,9 @@
+{:paths ["src"]
+ :tasks
+ {:requires ([llm-monitor.main :as main])
+  once   {:doc "Collect one sample and pretty-print it as EDN"
+          :task (main/once *command-line-args*)}
+  test   {:doc "Run parser tests against fixtures"
+          :extra-paths ["test"]
+          :requires ([llm-monitor.test-runner :as tr])
+          :task (tr/run)}}}

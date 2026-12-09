@@ -316,6 +316,35 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
   `kitty/png-bytes` exports a canvas as PNG for checking a chart outside a terminal.
   **Not yet seen by eye** — `rex capture` shows text only; Frank to look (`shift+cmd+m`, pane ≥ 15 rows).
 
+## 13. Ideas backlog
+
+Not decided; candidates to pick from after Frank's review of milestones 1–3.
+
+### 13.1 From terminal-activity (github.com/govijr/terminal-activity, looked at 2026-12-09)
+
+A C++ kitty-graphics activity monitor for macOS (CPU cores, memory, network, processes, an animated "wall").
+No licence file, so ideas only, no code. What fits an LLM monitor:
+
+- **`--shot FILE.png`**: draw one frame to a picture without a terminal. For us: render the panel's charts
+  (we already have `kitty/png-bytes`) so a frame can be checked, attached to a bug report, or seen by Claude,
+  which can read PNGs but not kitty images.
+- **Swap/page-in rate, not just swap size.** It shows page-ins per second with a history chart. Swap _activity_
+  is the real sign the model is being paged out (here: swap ~15.5 of 17 GB used, but is it moving?). `vm_stat`
+  already gives `Pageins`/`Pageouts`/`Swapins`/`Swapouts` totals; diff them per tick.
+- **Activity events**: a short log of notable moments ("CPU above 80%", "Swap grew by N MB"), kept for the run.
+  Ours could be: model loaded/unloaded (with load time), request started/finished (tokens, tok/s, TTFT),
+  thermal level changed, throttling began/ended, memory pressure changed, swap grew, oMLX down/up. Written to
+  the recording too, so a benchmark log explains its own dips.
+- **Memory "used" as Activity Monitor counts it** (app + wired + compressed), so our number matches what Frank
+  sees there.
+- **Per-process view of oMLX itself**: CPU % and memory footprint of the server process (pid from the port),
+  next to the model memory oMLX reports.
+- **Keys**: space pauses (freeze the display to read it), digits pick a card to enlarge, `e` shows events.
+- **Theme colours**: it asks the terminal for its colours (OSC 10/11 queries) and keeps contrast readable;
+  falls back to ANSI 0/7 when the terminal doesn't answer (Rex 1.0.2 doesn't). Our charts use fixed colours.
+- **`--dump`** equals our `bb once`; its `--no-network` matches our "skip the costly sources" idea (`macmon`
+  off, pmset less often) for a lower-CPU mode.
+
 ## Decisions
 
 - 2026-12-08: Renamed `HANDOFF.md` → `llm-monitor-design.md`; it is the living design + decisions doc.

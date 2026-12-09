@@ -178,8 +178,11 @@ bb-llm-monitor/
 
 ## 10. Git
 
-`git init`, commit per milestone with clear messages. No remote yet — Frank will create a GitHub repo
-(probably private) and add it; then push. Don't create the remote repo yourself.
+~~`git init`, commit per milestone with clear messages. No remote yet — Frank will create a GitHub repo
+(probably private) and add it; then push. Don't create the remote repo yourself.~~
+
+Commit per milestone with clear messages. Remote: public repo https://github.com/franks42/bb-llm-monitor
+(`main`), created 2026-12-08 at Frank's request. Public, so never commit secrets or unredacted captures.
 
 ## 11. Open questions to resolve while building (report answers to Frank)
 
@@ -258,3 +261,4 @@ bb-llm-monitor/
 - 2026-12-08: Live tok/s from `/admin/api/activity` (main key) rather than `/api/status` deltas — totals only move when a request ends.
 - 2026-12-08: Thermal level from `notifyutil` thermalpressurelevel, `pmset` for limits — no sudo, matches macOS "heavy".
 - 2026-12-08: Terminal target is libghostty-based (Rex, Ghostty); kitty graphics optional, auto-detected, Unicode fallback — real charts where possible, still works without.
+- 2026-12-08: GitHub repo is public (franks42/bb-llm-monitor) — Frank's call; fixtures and docs must stay secret-free.

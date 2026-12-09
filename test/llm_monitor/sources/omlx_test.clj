@@ -1,6 +1,6 @@
 (ns llm-monitor.sources.omlx-test
-  "Fixtures are synthetic (built from omlx 0.8.6rc1 server.py / admin/routes.py)
-  until oMLX is running and real responses can be captured."
+  "Synthetic fixtures (built from omlx 0.8.6rc1 server.py / admin/routes.py) plus real
+  captures from the dev oMLX (idle, loaded, generating, prefilling)."
   (:require [cheshire.core :as json]
             [clojure.test :refer [deftest is]]
             [llm-monitor.sources.omlx :as omlx]))
@@ -37,3 +37,22 @@
     (is (= {:requests 1 :prompt-tokens 200 :completion-tokens 30 :cached-tokens 100} (omlx/completed-delta a b)))
     (is (nil? (omlx/completed-delta nil b)))
     (is (nil? (omlx/completed-delta b a)) "restart: counters went backwards")))
+
+(deftest activity-real-captures
+  ;; captured from the dev oMLX (Qwen4) on 2026-12-09
+  (let [g (omlx/parse-activity (fixture "omlx-activity.generating.json"))
+        p (omlx/parse-activity (fixture "omlx-activity.prefilling.json"))]
+    (is (= 1 (:generating g)))
+    (is (< 135 (:gen-tps g) 136))
+    (is (nil? (:prefill-tps g)))
+    (is (= 0 (:generating p)))
+    (is (= 3754.5 (:prefill-tps p)))
+    (is (= [{:processed 40960 :total 45204 :speed 3754.5 :eta 1.1}] (:prefilling p)))
+    (is (= "ok" (get-in g [:memory-pressure :pressure_level])))))
+
+(deftest status-real-loaded
+  (let [s (omlx/parse-status (fixture "omlx-status.loaded.json"))]
+    (is (= ["Qwen4-35B-A3B-oQ6e-mtp"] (:models s)))
+    (is (= 2 (:total-requests s)))
+    (is (= 1678 (:total-completion-tokens s)))
+    (is (pos? (:avg-gen-tps s)))))

@@ -24,8 +24,14 @@
       key
       (:key (reset! key-state {:key (kc/read-key svc) :tried-at now})))))
 
+(def ^:private client
+  "HTTP/1.1 only: the default HTTP/2 client sends `Upgrade: h2c` on plain http,
+  which uvicorn logs as 'Unsupported upgrade request.' on every poll."
+  (delay (http/client {:version :http1.1})))
+
 (defn- get-json [url k]
-  (let [resp (http/get url {:headers (cond-> {"Accept" "application/json"}
+  (let [resp (http/get url {:client @client
+                            :headers (cond-> {"Accept" "application/json"}
                                        k (assoc "Authorization" (str "Bearer " k)))
                             :timeout timeout-ms
                             :throw false})]

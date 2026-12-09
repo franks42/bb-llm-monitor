@@ -65,6 +65,13 @@ it never modifies oMLX, Swival or system settings.
     Bearer check needs a main key), so live tok/s is unavailable on the dev instance unless it gets a key or
     `skip_api_key_verification`. Real idle capture: `test/fixtures/omlx-status.idle.json`.
   - `model_memory_max` moves between polls (65.73 GB, then 65.25 GB): it's the enforcer's dynamic ceiling.
+  - **Busy captures (2026-12-09, dev build with skip on, Qwen4-35B-A3B-oQ6e-mtp):** live tok/s works.
+    `test/fixtures/omlx-activity.generating.json` (135.7 tok/s), `omlx-activity.prefilling.json` (40,960 of
+    45,204 tokens at 3,754 tok/s), `omlx-status.loaded.json`. Recorded run: gen 120–150 tok/s, prefill
+    3,750–4,960 tok/s, GPU 60–100%, system power up to ~190 W, thermal nominal throughout. Model load 10 s.
+    Prefill `speed` updates per chunk, so it repeats for ~2 ticks.
+  - The monitor's HTTP client must be HTTP/1.1: Java's default HTTP/2 client sends `Upgrade: h2c` on plain
+    http, and uvicorn prints `WARNING:  Unsupported upgrade request.` for every such GET (2 per tick).
 
 ### 3.2 macOS memory (no sudo)
 - `sysctl -n kern.memorystatus_vm_pressure_level` → 1 normal, 2 warning, 4 critical (verify values).
@@ -332,3 +339,4 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - 2026-12-08: Kitty charts drawn in-process (RGBA canvas, zlib, base64 chunks), no image library — Babashka has no ImageIO; Rex supports the protocol.
 - 2026-12-09: Dev oMLX gets `skip_api_key_verification` on (loopback bind) — Frank's choice, for live tok/s from the admin API without a key.
 - 2026-12-09: `~/.local/bin/llm-mon` symlinks `bin/llm-mon` — on PATH for any terminal.
+- 2026-12-09: oMLX GETs use an HTTP/1.1 client — the default h2c upgrade attempt made uvicorn log a warning on every poll.

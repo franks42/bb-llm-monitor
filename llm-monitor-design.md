@@ -88,6 +88,14 @@ it never modifies oMLX, Swival or system settings.
   JSON object per line, keep the latest. Fields to look for (verify): CPU/GPU usage and frequency, CPU/GPU/ANE
   power, temperatures, RAM/swap.
 - If absent: hide the section, print a one-line hint.
+- **Verified 2026-12-08 (macmon 0.12.2, installed via Homebrew):** `macmon pipe [-i MS] [-s N] [--soc-info]`;
+  `-s 0` (default) runs forever. One JSON object per line. Used fields: `cpu_usage_pct` (= freq-scaled ratio,
+  0–1), `cpu_active_ratio`, `gpu_scaled_ratio`, `gpu_active_ratio`, `gpu_freq_mhz`, `gpu_mem_in_use`,
+  `cpu_power`/`gpu_power`/`ane_power`/`ram_power`/`all_power`/`sys_power` (W), `temp.cpu_temp_avg`,
+  `temp.gpu_temp_avg`, `fans[].rpm`/`max_rpm`, `memory.pressure_percent`. Also available: per-core tiers
+  (M5 Max: 12 "P" + 6 "S" cores, 40 GPU cores), battery, disk/net counters. Fixture:
+  `test/fixtures/macmon-pipe.jsonl`. Sample keys: `:cpu-pct :gpu-pct` (scaled, as macmon shows),
+  `:cpu-active-pct :gpu-active-pct`, `:*-w`, `:cpu-temp-c :gpu-temp-c`, `:fans-rpm`.
 
 ### 3.5 Agent activity (phase 3, optional)
 - Swival sessions via Frank's `bb-a2a-cli` (A2A streaming events), or Swival's herdr state reporting. Design only
@@ -195,12 +203,10 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - ~~Do oMLX's token totals update during a request or only at the end?~~ Only at the end — see §3.1 findings.
 - ~~How does `/admin/api/activity` authenticate, and is it worth it?~~ Main API key as Bearer; yes, it is the
   live source — see §3.1 findings.
-- Exact `macmon pipe` flags and JSON fields on the installed version. (Waiting on install approval:
-  Homebrew core formula `macmon` 0.12.2, MIT, github.com/vladkens/macmon.)
+- ~~Exact `macmon pipe` flags and JSON fields on the installed version.~~ Installed 0.12.2; see §3.4.
 - `pmset -g therm` output in normal vs heavy states on macOS 27. (Normal captured; heavy needs a benchmark run.)
 - ~~Recording default~~ — decided: only with `--record`.
-- ~~Rex integration OK?~~ — approved; action added. **Which key** for `llm_monitor`? Proposed `shift+cmd+m`
-  (only `shift+cmd+a`/leaf_ask is bound in Frank's config; Rex's built-in client keys not checked yet).
+- ~~Rex integration OK?~~ — approved; action added. ~~**Which key** for `llm_monitor`?~~ `shift+cmd+m`.
 - ~~Is the Keychain key oMLX's **main** API key?~~ Yes — verified 2026-12-08 against `~/.omlx/settings.json`
   `auth.api_key` (compared in-process, never displayed). oMLX has no sub keys.
 - Kitty graphics: which charts are worth real graphics vs. Unicode sparklines (§12.6)?
@@ -249,7 +255,7 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
   marked `bb-llm-monitor` block: `dofile(".../rex/llm-monitor.lua").setup({ key = nil })`. Finds a pane
   labelled `llm-monitor` in the session and focuses it, else `rex.session.new_split` below the focused pane
   (ratio 0.25, focus stays on the client). Args: `ratio`, and `command` (placeholder, for testing placement).
-  Runs `bb --config <repo>/bb.edn tty`. Key: pass `key = "…"` to `setup` once chosen.
+  Runs `bb --config <repo>/bb.edn tty`. Key: `setup({ key = "shift+cmd+m" })` in `init.lua`.
 
 ### 12.6 Terminal and graphics
 - Not Rex-specific, but not "any terminal" either: target a **modern libghostty-based terminal** (Rex,
@@ -274,3 +280,5 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - 2026-12-08: Terminal target is libghostty-based (Rex, Ghostty); kitty graphics optional, auto-detected, Unicode fallback — real charts where possible, still works without.
 - 2026-12-08: GitHub repo is public (franks42/bb-llm-monitor) — Frank's call; fixtures and docs must stay secret-free.
 - 2026-12-08: Watch the patched oMLX dev build on 127.0.0.1:8124 (set in `~/.config/bb-llm-monitor/config.edn`) — it runs Qwen4 until the upstream PR lands; switch back to 8123 then. Code default stays 8123.
+- 2026-12-08: Rex key `shift+cmd+m` → `llm_monitor` — Frank's pick.
+- 2026-12-08: macmon 0.12.2 installed (Homebrew) and used as one long-running `macmon pipe` child — Frank approved; CPU/GPU/power/temps without sudo.

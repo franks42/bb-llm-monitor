@@ -11,6 +11,7 @@ Design and decisions: [llm-monitor-design.md](llm-monitor-design.md).
   `security add-generic-password -s omlx-api-key -a "$USER" -w`
 - Optional config: `~/.config/bb-llm-monitor/config.edn` (see `src/llm_monitor/config.clj` for defaults).
 - Optional: `brew install macmon` for CPU/GPU/power/temps.
+- Rex: `shift+cmd+m` (or `rex do llm_monitor`) opens or focuses the monitor pane; see `rex/llm-monitor.lua`.
 
 ## Use
 

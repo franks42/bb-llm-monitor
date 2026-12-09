@@ -277,6 +277,9 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - A custom action via `rex.action` in `~/.config/rex/init.lua`: `rex do llm_monitor` does the find-or-split
   beside the focused pane; `rex.bind` gives it a key. Check the Lua API in the Rex docs before writing it.
 - A small shell wrapper (`llm-mon`) runs the same logic outside an action (scripts, other terminals).
+  Built as `bin/llm-mon`: in Rex with no arguments → `rex do llm_monitor` (find-or-split); otherwise →
+  `bb tty` in the current terminal, passing arguments through. Not on PATH yet (Frank's call: symlink into
+  `~/.local/bin`?).
 - Not auto-started when a client starts: with one shared monitor, an explicit key / `rex do` is simpler
   and predictable.
 - Implemented 2026-12-08 in `rex/llm-monitor.lua` (in this repo), loaded from `~/.config/rex/init.lua` by a

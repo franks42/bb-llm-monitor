@@ -195,7 +195,8 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - ~~Recording default~~ — decided: only with `--record`.
 - ~~Rex integration OK?~~ — approved; action added. **Which key** for `llm_monitor`? Proposed `shift+cmd+m`
   (only `shift+cmd+a`/leaf_ask is bound in Frank's config; Rex's built-in client keys not checked yet).
-- Is the Keychain key oMLX's **main** API key? The admin activity endpoint refuses sub keys.
+- ~~Is the Keychain key oMLX's **main** API key?~~ Yes — verified 2026-12-08 against `~/.omlx/settings.json`
+  `auth.api_key` (compared in-process, never displayed). oMLX has no sub keys.
 - Kitty graphics: which charts are worth real graphics vs. Unicode sparklines (§12.6)?
 
 ## 12. Launching

@@ -322,6 +322,9 @@ Not decided; candidates to pick from after Frank's review of milestones 1–3.
 
 ### 13.1 From terminal-activity (github.com/govijr/terminal-activity, looked at 2026-12-09)
 
+Local clone: `~/Development/terminal-activity`. Key files: `src/sample.cpp` (kernel reads), `src/model.cpp`
+(rates, history, events), `src/palette.hpp` (theme colours), `src/main.cpp` (`--dump`, `--shot`).
+
 A C++ kitty-graphics activity monitor for macOS (CPU cores, memory, network, processes, an animated "wall").
 No licence file, so ideas only, no code. What fits an LLM monitor:
 

@@ -1,9 +1,10 @@
 (ns llm-monitor.render.tty
-  "Terminal panel. `lines` is pure (history → strings with ANSI colors);
-  `run` owns the terminal: alternate screen, hidden cursor, no echo, and
-  restores all of it on exit, q, Ctrl-C or an exception."
+  "Terminal panel. `lines` and `charts` are pure (history → strings);
+  enter!/leave! own the terminal: alternate screen, hidden cursor, no echo,
+  kitty-graphics probe; leave! restores all of it."
   (:require [babashka.process :as p]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [llm-monitor.render.kitty :as kitty]))
 
 ;; --- ANSI
 
@@ -128,6 +129,38 @@
      [(dim (str (java.time.LocalTime/ofInstant (java.time.Instant/ofEpochMilli (:ts s)) (java.time.ZoneId/systemDefault))
                 "   q quit" (when recording (str "   recording → " (last (str/split recording #"/"))))))])))
 
+;; --- kitty charts (optional)
+
+(def chart-rows 4)
+
+(defn- double-up
+  "Repeat each value twice: 2 px per sample, so a chart spans ~cols*cell-w/2 s."
+  [xs]
+  (mapcat #(vector % %) xs))
+
+(defn charts
+  "When graphics are on and there is room: {:label line, :escape string that
+  draws two charts at row (1-based) of the screen}. Left: live gen tok/s
+  when the admin API answers, else GPU %. Right: CPU (orange) / GPU (green)
+  temperature, 30–110 °C."
+  [history {:keys [width height row gfx]}]
+  (when (and (:kitty? gfx) (>= height (+ row chart-rows)) (>= width 40))
+    (let [{:keys [cell-w cell-h]} gfx
+          half (quot (- width 2) 2)
+          pw (* half cell-w) ph (* chart-rows cell-h)
+          admin? (get-in (peek history) [:omlx :admin?])
+          left-xs (map #(get-in % (if admin? [:omlx :gen-tps] [:hw :gpu-pct])) history)
+          left-max (if admin? (max 10.0 (reduce max 0.0 (filter number? left-xs))) 100.0)
+          temp (fn [k] (map #(some-> (get-in % [:hw k]) (- 30)) history))
+          left (-> (kitty/canvas pw ph) kitty/baseline! (kitty/series! (double-up left-xs) left-max [80 200 120]))
+          right (-> (kitty/canvas pw ph) kitty/baseline!
+                    (kitty/series! (double-up (temp :gpu-temp-c)) 80.0 [80 200 120])
+                    (kitty/series! (double-up (temp :cpu-temp-c)) 80.0 [240 160 60]))]
+      {:label (str (dim (format (str "%-" half "s") (if admin? (format "gen tok/s (0–%.0f)" left-max) "GPU % (0–100)")))
+                   "  " (dim "temp °C (30–110): ") (sgr "33" "CPU") (dim " / ") (green "GPU"))
+       :escape (str esc row ";1H" (kitty/place left 1 half chart-rows)
+                    esc row ";" (+ half 3) "H" (kitty/place right 2 half chart-rows))})))
+
 ;; --- terminal I/O
 
 (defn- stty [& args]
@@ -146,21 +179,41 @@
 
 (defn frame
   "One redraw: synchronized update, home, each line cut to width and cleared
-  to its end, clear below."
-  [ls width]
-  (str esc "?2026h" esc "H"
-       (str/join "\r\n" (map #(str (fit % width) esc "K") ls))
-       esc "J" esc "?2026l"))
+  to its end, clear below, then any graphics escape (positions itself)."
+  ([ls width] (frame ls width nil))
+  ([ls width graphics]
+   (str esc "?2026h" esc "H"
+        (str/join "\r\n" (map #(str (fit % width) esc "K") ls))
+        esc "J" graphics esc "?2026l")))
 
-(defn enter! []
+(defn- probe-graphics
+  "Ask the terminal (already in -icanon -echo min 0 mode) for kitty graphics
+  support and cell size; waits up to 500 ms for the DA1 sentinel."
+  []
+  (print kitty/query)
+  (flush)
+  (let [deadline (+ (System/currentTimeMillis) 500)
+        sb (StringBuilder.)]
+    (loop []
+      (while (pos? (.available System/in)) (.append sb (char (.read System/in))))
+      (when (and (not (re-find #"\[\?[\d;]*c" (str sb))) (< (System/currentTimeMillis) deadline))
+        (Thread/sleep 20)
+        (recur)))
+    (kitty/parse-reply (str sb))))
+
+(defn enter!
+  "Raw-ish mode, alternate screen, hidden cursor. Returns {:saved stty-state
+  :gfx {:kitty? :cell-w :cell-h}}; graphics? false skips the probe."
+  [graphics?]
   (let [saved (stty "-g")]
     (stty "-icanon" "-echo" "min" "0" "time" "0")
     (print (str esc "?1049h" esc "?25l"))
     (flush)
-    saved))
+    {:saved saved
+     :gfx (if graphics? (probe-graphics) {:kitty? false})}))
 
-(defn leave! [saved]
-  (print (str esc "?25h" esc "?1049l"))
+(defn leave! [{:keys [saved gfx]}]
+  (print (str (when (:kitty? gfx) kitty/delete-all) esc "?25h" esc "?1049l"))
   (flush)
   (when saved (stty saved)))
 

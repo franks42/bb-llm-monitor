@@ -18,6 +18,7 @@
       (= a "--url") (recur (rest more) (assoc opts :omlx-url (first more)))
       (= a "--interval") (recur (rest more) (assoc opts :interval-ms (parse-long (first more))))
       (= a "--json") (recur more (assoc opts :json? true))
+      (= a "--no-graphics") (recur more (assoc opts :graphics? false))
       (= a "--record") (if (and (first more) (not (.startsWith ^String (first more) "--")))
                          (recur (rest more) (assoc opts :record (first more)))
                          (recur more (assoc opts :record :default)))
@@ -50,20 +51,25 @@
         (shutdown-agents)))))
 
 (defn- run-loop
-  "Poll every interval until stop? returns true. on-sample gets the history."
+  "Poll on a fixed cadence (tick n at start + n*interval, no drift) until
+  stop? returns true; a tick that runs late skips ahead instead of bunching
+  up. on-sample gets the history."
   [cfg on-sample stop?]
   (let [interval (:interval-ms cfg)]
-    (loop [history []]
-      (let [t0 (System/currentTimeMillis)
-            s (sample/collect cfg (peek history))
+    (loop [history [] deadline (+ (System/currentTimeMillis) interval)]
+      (let [s (sample/collect cfg (peek history))
             history (ring/push history (:history cfg) s)]
         (on-sample history)
-        (let [deadline (+ t0 interval)
-              stopped (loop []
-                        (cond (stop?) true
-                              (>= (System/currentTimeMillis) deadline) false
-                              :else (do (Thread/sleep 100) (recur))))]
-          (when-not stopped (recur history)))))))
+        (let [stopped (loop []
+                        (let [left (- deadline (System/currentTimeMillis))]
+                          (cond (stop?) true
+                                (<= left 0) false
+                                :else (do (Thread/sleep (min 100 left)) (recur)))))
+              now (System/currentTimeMillis)
+              next-deadline (if (> (- now deadline) interval)
+                              (+ now interval)
+                              (+ deadline interval))]
+          (when-not stopped (recur history next-deadline)))))))
 
 (defn- with-monitor
   "Lock, start macmon, open the record file; always clean up."
@@ -83,9 +89,9 @@
   (let [cfg (config/load-config (dissoc (parse-args args) :file))]
     (with-monitor cfg
       (fn [rec]
-        (let [saved (tty/enter!)
+        (let [term (tty/enter! (:graphics? cfg true))
               restored (atom false)
-              restore! #(when (compare-and-set! restored false true) (tty/leave! saved))
+              restore! #(when (compare-and-set! restored false true) (tty/leave! term))
               size (atom (tty/term-size))
               tick (atom 0)
               quit (atom false)]
@@ -95,8 +101,10 @@
                       (fn [history]
                         (when rec (record/append! rec (peek history)))
                         (when (zero? (mod (swap! tick inc) 5)) (reset! size (tty/term-size)))
-                        (print (tty/frame (tty/lines history {:width (second @size) :recording (:file rec)})
-                                          (second @size)))
+                        (let [[h w] @size
+                              ls (vec (tty/lines history {:width w :recording (:file rec)}))
+                              ch (tty/charts history {:width w :height h :row (+ 2 (count ls)) :gfx (:gfx term)})]
+                          (print (tty/frame (cond-> ls ch (conj (:label ch))) w (:escape ch))))
                         (flush))
                       (fn [] (when (#{\q \Q} (tty/key-pressed)) (reset! quit true)) @quit))
             (finally (restore!)))))))

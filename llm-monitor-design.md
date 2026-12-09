@@ -203,8 +203,10 @@ bb-llm-monitor/
 
 Status 2026-12-08 (night):
 - [x] 1 — sources + `bb once`, oMLX up (dev build) and down; tests pass. Gap: no oMLX fixture *under load*.
-- [ ] 2 — `bb tty` built and verified for exit/restore, narrow panes, Rex action. Not yet: 10-min soak, the
-  < 1% CPU target (≈ 2.6% measured), real-benchmark validation (needs a model loaded and the admin API).
+- [ ] 2 — `bb tty` built and verified for exit/restore, narrow panes, Rex action. 10-min soak passed
+  (560 samples, RSS flat at 104–107 MB, bb ≈ 0.9% of a core; it exposed tick drift — 1085 ms average — fixed
+  with a fixed cadence: now 999 ms average, 976–1019). Not yet: the < 1% CPU target (≈ 2.6% total, see §11),
+  real-benchmark validation (needs a model loaded and the admin API).
 - [ ] 3 — `bb record FILE` and `bb tty --record [FILE]` built (EDN, or JSONL for `.json(l)`/`--json`; default
   file `~/.local/state/bb-llm-monitor/<timestamp>.jsonl`); verified the key never appears in a recording.
   Not yet: a run during a benchmark.
@@ -228,7 +230,9 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - ~~Rex integration OK?~~ — approved; action added. ~~**Which key** for `llm_monitor`?~~ `shift+cmd+m`.
 - ~~Is the Keychain key oMLX's **main** API key?~~ Yes — verified 2026-12-08 against `~/.omlx/settings.json`
   `auth.api_key` (compared in-process, never displayed). oMLX has no sub keys.
-- Kitty graphics: which charts are worth real graphics vs. Unicode sparklines (§12.6)?
+- Kitty graphics: which charts are worth real graphics vs. Unicode sparklines (§12.6)? Built a first pair
+  (tok/s-or-GPU %, temperatures) to react to; and is ≈ 0.6% of a core for redrawing them every second OK, or
+  redraw every 2–5 s?
 - ~~Which oMLX should the monitor watch by default: the dev build on 8124 (running now) or the Homebrew one on
   8123?~~ Decided: the dev build on 8124 (see Decisions).
 - For live tok/s on the dev build: give it a main API key, or turn on `skip_api_key_verification`
@@ -290,6 +294,16 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
   before the DA1 reply means supported. With it: real line charts (tok/s, temps, memory) rendered as PNG/RGBA
   images in place of sparklines. Without it: Unicode sparklines (§6). A `--no-graphics` flag forces the fallback.
 - Graphics are phase-1.5: `bb tty` ships with Unicode first, then adds the kitty path behind detection.
+- **As built (2026-12-08):** `render/kitty.clj` draws line charts (line + faint fill) into a transparent
+  RGBA canvas, zlib-compresses it (`o=z`) and sends it in 4 KB base64 chunks with a fixed image id and
+  placement (`a=T,i=N,p=1,C=1,q=2`), so each frame replaces the previous chart (~3 KB per chart). Probe at
+  startup: graphics query + `CSI 16 t` (cell size) + DA1, 500 ms max. Rex answers `_Gi=31;OK`, cells 8×16 px;
+  a test chart sent with `q=0` got `OK`. Under the text: one label row, then two charts 4 rows tall, 2 px per
+  sample: left = live gen tok/s when the admin API answers, else GPU %; right = CPU (orange) / GPU (green)
+  temperature 30–110 °C. Shown only with ≥ 40 columns and enough rows; `--no-graphics` turns it off; images
+  deleted on exit. Cost: bb ≈ 1.5% of a core with charts vs ≈ 0.9% without (charts redrawn every tick).
+  `kitty/png-bytes` exports a canvas as PNG for checking a chart outside a terminal.
+  **Not yet seen by eye** — `rex capture` shows text only; Frank to look (`shift+cmd+m`, pane ≥ 15 rows).
 
 ## Decisions
 
@@ -310,3 +324,5 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - 2026-12-08: `pmset -g therm` polled every 5 s, notifyutil every tick — pmset is the costliest command, limits change slowly.
 - 2026-12-08: Lock file `~/.local/state/bb-llm-monitor/monitor.lock` for `tty` and `record` — one poller per machine.
 - 2026-12-08: Recording format follows the file: `.json`/`.jsonl` or `--json` → JSONL, else EDN — `bb record FILE` stays EDN by default as the spec says, `--record` defaults to JSONL.
+- 2026-12-08: Fixed tick cadence (deadline += interval; skip ahead when late) — the sleep-after-work loop drifted ~8%.
+- 2026-12-08: Kitty charts drawn in-process (RGBA canvas, zlib, base64 chunks), no image library — Babashka has no ImageIO; Rex supports the protocol.

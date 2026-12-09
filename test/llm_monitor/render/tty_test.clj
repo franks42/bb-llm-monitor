@@ -46,3 +46,13 @@
 (deftest fit-cuts
   (is (= "abc" (tty/fit "abc" 10)))
   (is (= "ab" (tty/fit (tty/green "abc") 2))))
+
+(deftest charts-only-with-graphics
+  (let [h (vec (repeat 30 up-sample))
+        opts {:width 100 :height 30 :row 12}]
+    (is (nil? (tty/charts h (assoc opts :gfx {:kitty? false}))))
+    (is (nil? (tty/charts h (assoc opts :height 12 :gfx {:kitty? true :cell-w 8 :cell-h 16}))) "no room")
+    (let [{:keys [label escape]} (tty/charts h (assoc opts :gfx {:kitty? true :cell-w 8 :cell-h 16}))]
+      (is (str/includes? (tty/strip-ansi label) "gen tok/s"))
+      (is (str/includes? escape "\u001b_Ga=T,f=32,o=z,s=392,v=64,i=1"))
+      (is (str/includes? escape ",i=2,")))))

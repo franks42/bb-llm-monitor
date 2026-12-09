@@ -14,6 +14,15 @@
     (is (= 0.97 (:cache-efficiency s)))
     (is (= 120000000000 (:mem-max s)))))
 
+(deftest status-real-idle
+  ;; captured 2026-12-08 from the dev instance (127.0.0.1:8124), no model loaded
+  (let [s (omlx/parse-status (fixture "omlx-status.idle.json"))]
+    (is (:up? s))
+    (is (= "0.8.6rc1" (:version s)))
+    (is (= [] (:models s)))
+    (is (= 0.0 (:cache-efficiency s)))
+    (is (pos-int? (:mem-max s)))))
+
 (deftest activity
   (let [a (omlx/parse-activity (fixture "omlx-activity.synthetic.json"))]
     (is (= 117.5 (:gen-tps a)))

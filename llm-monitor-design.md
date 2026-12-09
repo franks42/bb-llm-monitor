@@ -59,6 +59,12 @@ it never modifies oMLX, Swival or system settings.
     `speed`, `eta`), plus `memory_pressure`. That is the live source: `:gen-tps` / `:prefill-tps` are sums
     over those rows. Polled each tick as a second in-process GET; if it fails, live rates show n/a.
   - With no key configured in oMLX and a loopback bind, `/api/status` needs no key at all.
+  - Two oMLX setups on this Mac (2026-12-08): the Homebrew install (`~/.omlx`, port 8123, main key set — the
+    one in the Keychain), and a **dev build** from `~/Development/omlx` (`~/.omlx-dev`, port **8124**, **no
+    API key**) — the one actually running. With no main key, `/admin/api/activity` always returns 401 (the
+    Bearer check needs a main key), so live tok/s is unavailable on the dev instance unless it gets a key or
+    `skip_api_key_verification`. Real idle capture: `test/fixtures/omlx-status.idle.json`.
+  - `model_memory_max` moves between polls (65.73 GB, then 65.25 GB): it's the enforcer's dynamic ceiling.
 
 ### 3.2 macOS memory (no sudo)
 - `sysctl -n kern.memorystatus_vm_pressure_level` → 1 normal, 2 warning, 4 critical (verify values).
@@ -198,6 +204,9 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
 - ~~Is the Keychain key oMLX's **main** API key?~~ Yes — verified 2026-12-08 against `~/.omlx/settings.json`
   `auth.api_key` (compared in-process, never displayed). oMLX has no sub keys.
 - Kitty graphics: which charts are worth real graphics vs. Unicode sparklines (§12.6)?
+- Which oMLX should the monitor watch by default: the dev build on 8124 (running now) or the Homebrew one on
+  8123? And for live tok/s on the dev build: give it a main API key, or turn on `skip_api_key_verification`
+  (loopback only)? Either is a change to oMLX settings, so it's Frank's to make.
 
 ## 12. Launching
 

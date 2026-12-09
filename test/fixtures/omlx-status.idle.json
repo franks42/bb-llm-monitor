@@ -1,0 +1,50 @@
+{
+    "status": "ok",
+    "version": "0.8.6rc1",
+    "uptime_seconds": 41367.2,
+    "models_discovered": 3,
+    "models_loaded": 0,
+    "models_loading": 0,
+    "default_model": "Qwen4-35B-A3B-Dflash2",
+    "loaded_models": [],
+    "total_requests": 0,
+    "active_requests": 0,
+    "waiting_requests": 0,
+    "total_prompt_tokens": 0,
+    "total_completion_tokens": 0,
+    "total_cached_tokens": 0,
+    "cache_efficiency": 0.0,
+    "avg_prefill_tps": 0.0,
+    "avg_generation_tps": 0.0,
+    "model_memory_used": 0,
+    "model_memory_max": 65253802704,
+    "model_memory_used_formatted": "0B",
+    "model_memory_max_formatted": "60.77GB",
+    "custom_kernels": {
+        "attention": {
+            "available": true,
+            "import_error": null
+        },
+        "lowbit": {
+            "available": true,
+            "import_error": null
+        },
+        "oqh": {
+            "available": true,
+            "import_error": null
+        },
+        "quant_matmul": {
+            "available": true,
+            "import_error": null
+        },
+        "sparse_index": {
+            "available": true,
+            "import_error": null
+        }
+    },
+    "ane_prefill": {
+        "patch_available": true,
+        "configured_models": 0,
+        "models": []
+    }
+}

@@ -170,6 +170,17 @@ CPU 34%  GPU 97%  CPU 9 W  GPU 39 W  temp 82 °C   ▁▂▅▇█▇▇
   gen/prefill (live from the admin API, else session averages and a "live n/a" note), last completed request
   (from `/api/status` deltas), model memory bar, macOS memory, thermal, CPU/GPU/power, temps/fans + GPU
   sparkline, clock + recording file. `lines` is pure and tested (`test/llm_monitor/render/tty_test.clj`).
+- **Swap activity and events (2026-12-09):**
+  - Swap row: used / total, swap-in and swap-out rates (bytes/s, from `vm_stat` `Swapins`/`Swapouts` deltas),
+    a sparkline of in + out, and page-ins/s. Yellow above 1 MB/s, red above 10 MB/s. Rates also in each sample
+    (`:swapin-bps :swapout-bps :pagein-bps :pageout-bps`).
+  - Events (`src/llm_monitor/events.clj`, pure, tested): oMLX down/up; model loading, loaded (with load time),
+    unloaded; request done (tokens out/in/cached, peak gen tok/s since the last one); thermal level change;
+    throttling began/ended; memory pressure change; swapping began (> 10 MB/s) / stopped (< 1 MB/s, hysteresis);
+    swap grew ≥ 256 MB in one tick. Warnings in yellow. The loop keeps the last 50; the panel shows the newest
+    3, `e` shows as many as fit. A sample that raised events carries them under `:events`, so recordings have
+    them. First live run caught "loaded Qwen4… in 14 s", "memory pressure warning → normal", "request done:
+    300 out, 30 in, peak 140 tok/s".
 - **Measured overhead (60 s, idle machine, oMLX idle):** bb ≈ 0.9% of one core, `macmon pipe -i 1000` ≈ 1.4%,
   per-tick commands (sysctl, vm_stat, notifyutil every tick; pmset every 5 s) ≈ 0.3% → **≈ 2.6% of one core**
   (≈ 0.15% of the 18-core machine). Over the < 1% target, mostly `macmon` — see §11.
@@ -331,10 +342,10 @@ No licence file, so ideas only, no code. What fits an LLM monitor:
 - **`--shot FILE.png`**: draw one frame to a picture without a terminal. For us: render the panel's charts
   (we already have `kitty/png-bytes`) so a frame can be checked, attached to a bug report, or seen by Claude,
   which can read PNGs but not kitty images.
-- **Swap/page-in rate, not just swap size.** It shows page-ins per second with a history chart. Swap _activity_
+- **Swap/page-in rate, not just swap size.** _Built 2026-12-09, see §6._ It shows page-ins per second with a history chart. Swap _activity_
   is the real sign the model is being paged out (here: swap ~15.5 of 17 GB used, but is it moving?). `vm_stat`
   already gives `Pageins`/`Pageouts`/`Swapins`/`Swapouts` totals; diff them per tick.
-- **Activity events**: a short log of notable moments ("CPU above 80%", "Swap grew by N MB"), kept for the run.
+- **Activity events**: _Built 2026-12-09, see §6 (request started and TTFT not yet)._ A short log of notable moments ("CPU above 80%", "Swap grew by N MB"), kept for the run.
   Ours could be: model loaded/unloaded (with load time), request started/finished (tokens, tok/s, TTFT),
   thermal level changed, throttling began/ended, memory pressure changed, swap grew, oMLX down/up. Written to
   the recording too, so a benchmark log explains its own dips.
@@ -372,3 +383,4 @@ No licence file, so ideas only, no code. What fits an LLM monitor:
 - 2026-12-09: Dev oMLX gets `skip_api_key_verification` on (loopback bind) — Frank's choice, for live tok/s from the admin API without a key.
 - 2026-12-09: `~/.local/bin/llm-mon` symlinks `bin/llm-mon` — on PATH for any terminal.
 - 2026-12-09: oMLX GETs use an HTTP/1.1 client — the default h2c upgrade attempt made uvicorn log a warning on every poll.
+- 2026-12-09: Events are derived from consecutive samples (pure `events/detect`), not a separate poller — no extra cost, testable, and recordings carry them.

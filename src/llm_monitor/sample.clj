@@ -6,14 +6,22 @@
             [llm-monitor.sources.omlx :as omlx]
             [llm-monitor.sources.therm :as therm]))
 
+(defn- with-mem-rates
+  "Add swap/paging rates (bytes/s) to the mem result, from the previous sample."
+  [r prev now]
+  (if (:value r)
+    (update r :value merge (mem/rates (:mem prev) (:value r) (some->> (:ts prev) (- now))))
+    r))
+
 (defn collect
   "prev is the previous sample (or nil)."
   [cfg prev]
-  (let [results {:omlx (omlx/collect cfg (:omlx prev))
-                 :mem (mem/collect)
+  (let [now (System/currentTimeMillis)
+        results {:omlx (omlx/collect cfg (:omlx prev))
+                 :mem (with-mem-rates (mem/collect) prev now)
                  :therm (therm/collect)
                  :hw (if (:macmon? cfg) (macmon/collect cfg) {:value nil :error "disabled"})}]
-    (into {:ts (System/currentTimeMillis)
+    (into {:ts now
            :errors (into {} (keep (fn [[k r]] (when (:error r) [k (:error r)]))) results)}
           (map (fn [[k r]] [k (:value r)]))
           results)))

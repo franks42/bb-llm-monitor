@@ -36,7 +36,12 @@
    "File-backed pages" :file-backed
    "Anonymous pages" :anonymous
    "Pages stored in compressor" :compressed-logical
-   "Pages occupied by compressor" :compressed})
+   "Pages occupied by compressor" :compressed
+   ;; running totals since boot (pages, kept as bytes like the rest)
+   "Pageins" :pageins
+   "Pageouts" :pageouts
+   "Swapins" :swapins
+   "Swapouts" :swapouts})
 
 (defn parse-vm-stat
   "Byte counts for the vm_stat fields we use; page size from the header."
@@ -49,6 +54,19 @@
                     (when-let [kw (vm-stat-fields k)]
                       [kw (* page (parse-long v))]))))
           lines)))
+
+(defn rates
+  "Bytes per second moved by paging and swapping between two mem maps taken
+  dt-ms apart; nil entries when not comparable (first tick, counter reset)."
+  [prev cur dt-ms]
+  (let [rate (fn [k]
+               (let [a (get prev k) b (get cur k)]
+                 (when (and (number? a) (number? b) (>= b a) (pos? (or dt-ms 0)))
+                   (/ (- b a) (/ dt-ms 1000.0)))))]
+    {:swapin-bps (rate :swapins)
+     :swapout-bps (rate :swapouts)
+     :pagein-bps (rate :pageins)
+     :pageout-bps (rate :pageouts)}))
 
 (defn collect []
   (let [[s s-err] (u/try-source (parse-sysctl (apply u/sh-out "sysctl" "-n" sysctl-keys)))

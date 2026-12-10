@@ -4,6 +4,7 @@
   kitty-graphics probe; leave! restores all of it."
   (:require [babashka.process :as p]
             [clojure.string :as str]
+            [llm-monitor.events :as events]
             [llm-monitor.render.kitty :as kitty]))
 
 ;; --- ANSI
@@ -95,6 +96,38 @@
            "   swap " ((if (pos? (or swap-used 0)) yellow identity) (fmt-bytes swap-used))
            "   wired " (fmt-bytes wired) "  compressed " (fmt-bytes compressed) "  free " (fmt-bytes free)))))
 
+(defn fmt-rate
+  "Bytes per second, short: 0, 512 KB/s, 12 MB/s, 1.2 GB/s."
+  [bps]
+  (cond (not (number? bps)) "n/a"
+        (< bps 1024) "0"
+        (< bps 1048576) (format "%.0f KB/s" (/ bps 1024.0))
+        (< bps 1073741824) (format "%.0f MB/s" (/ bps 1048576.0))
+        :else (format "%.1f GB/s" (/ bps 1073741824.0))))
+
+(defn- swap-line [{:keys [mem]} history spark-w]
+  (when mem
+    (let [{:keys [swap-used swap-total swapin-bps swapout-bps pagein-bps]} mem
+          traffic (fn [s] (let [{:keys [swapin-bps swapout-bps]} (:mem s)]
+                            (when (or swapin-bps swapout-bps) (+ (or swapin-bps 0) (or swapout-bps 0)))))
+          now (traffic {:mem mem})
+          color (cond (nil? now) identity
+                      (> now events/swap-start-bps) red
+                      (> now events/swap-stop-bps) yellow
+                      :else identity)]
+      (str (bold "swap  ") (fmt-bytes swap-used) " / " (fmt-bytes swap-total)
+           "   " (color (str "in " (fmt-rate swapin-bps) "  out " (fmt-rate swapout-bps)))
+           "  " (color (sparkline (map traffic history) spark-w))
+           "   " (dim (str "page-ins " (fmt-rate pagein-bps)))))))
+
+(defn- event-lines
+  "The newest n events, newest last; warnings in yellow."
+  [evs n]
+  (if (empty? evs)
+    [(dim "events: none yet")]
+    (for [e (take-last n evs)]
+      ((if (= :warn (:level e)) yellow dim) (events/fmt e)))))
+
 (defn- therm-line [{:keys [therm errors]}]
   (if-not therm
     (str (bold "thermal ") (dim (str "n/a " (:therm errors))))
@@ -118,16 +151,18 @@
             (dim "GPU ") (sparkline (map #(get-in % [:hw :gpu-pct]) history) spark-w))])))
 
 (defn lines
-  "Panel lines for the latest sample in history (a vector of samples)."
-  [history {:keys [width recording] :or {width 100}}]
+  "Panel lines for the latest sample in history (a vector of samples), then
+  the newest `event-n` events (default 3)."
+  [history {:keys [width recording events event-n] :or {width 100 event-n 3}}]
   (let [s (peek history)
         spark-w (max 10 (min 40 (- width 60)))]
     (concat
      (omlx-lines s history spark-w)
-     [(mem-line s) (therm-line s)]
+     (remove nil? [(mem-line s) (swap-line s history spark-w) (therm-line s)])
      (hw-lines s history spark-w)
-     [(dim (str (java.time.LocalTime/ofInstant (java.time.Instant/ofEpochMilli (:ts s)) (java.time.ZoneId/systemDefault))
-                "   q quit" (when recording (str "   recording → " (last (str/split recording #"/"))))))])))
+     (event-lines events event-n)
+     [(dim (str (.withNano (java.time.LocalTime/ofInstant (java.time.Instant/ofEpochMilli (:ts s)) (java.time.ZoneId/systemDefault)) 0)
+                "   q quit  e events" (when recording (str "   recording → " (last (str/split recording #"/"))))))])))
 
 ;; --- kitty charts (optional)
 

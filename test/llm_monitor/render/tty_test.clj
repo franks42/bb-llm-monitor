@@ -56,3 +56,24 @@
       (is (str/includes? (tty/strip-ansi label) "gen tok/s"))
       (is (str/includes? escape "\u001b_Ga=T,f=32,o=z,s=392,v=64,i=1"))
       (is (str/includes? escape ",i=2,")))))
+
+(deftest swap-and-events
+  (let [s (update up-sample :mem merge {:swap-used (* 15 1024 1024 1024) :swap-total (* 17 1024 1024 1024)
+                                        :swapin-bps (* 20.0 1024 1024) :swapout-bps 0.0 :pagein-bps 2048.0})
+        evs (for [i (range 5)] {:ts (+ 1796800000000 i) :kind :x :level (if (= i 4) :warn :info)
+                                :msg (str "event " i)})
+        ls (tty/lines [s] {:width 100 :events evs})
+        text (tty/strip-ansi (str/join "\n" ls))]
+    (is (str/includes? text "swap  15.0 GB / 17.0 GB   in 20 MB/s  out 0"))
+    (is (str/includes? text "page-ins 2 KB/s"))
+    (is (not (str/includes? text "event 1")) "only the newest 3 by default")
+    (is (str/includes? text "event 2"))
+    (is (str/includes? text "event 4"))
+    (is (str/includes? (str/join "\n" (map tty/strip-ansi (tty/lines [s] {:events evs :event-n 10}))) "event 0"))
+    (is (str/includes? (tty/strip-ansi (str/join "\n" (tty/lines [s] {}))) "events: none yet"))
+    (doseq [l ls] (is (<= (tty/visible-length l) 100) l))))
+
+(deftest rates
+  (is (= "0" (tty/fmt-rate 10.0)))
+  (is (= "512 KB/s" (tty/fmt-rate (* 512.0 1024))))
+  (is (= "n/a" (tty/fmt-rate nil))))

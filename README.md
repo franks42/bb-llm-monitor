@@ -17,7 +17,7 @@ Design and decisions: [llm-monitor-design.md](llm-monitor-design.md).
 ## Use
 
 - `bb once [--url URL]` — one sample as EDN.
-- `bb tty [--url URL] [--interval MS] [--record [FILE]] [--json] [--no-graphics]` — full-screen panel; `q` quits.
+- `bb tty [--url URL] [--interval MS] [--record [FILE]] [--json] [--no-graphics]` — full-screen panel with swap activity and recent events; `e` shows more events, `q` quits.
   In terminals with the kitty graphics protocol (Rex, Ghostty) it adds charts below the text.
 - `bb record [FILE] [--interval MS] [--json]` — append one sample per tick (EDN, or JSONL for `.jsonl`/`--json`).
   Without FILE: `~/.local/state/bb-llm-monitor/<timestamp>.jsonl`.

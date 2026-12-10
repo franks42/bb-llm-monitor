@@ -1,6 +1,7 @@
 (ns llm-monitor.main
   (:require [clojure.pprint :as pp]
             [llm-monitor.config :as config]
+            [llm-monitor.events :as events]
             [llm-monitor.lock :as lock]
             [llm-monitor.record :as record]
             [llm-monitor.render.tty :as tty]
@@ -53,13 +54,17 @@
 (defn- run-loop
   "Poll on a fixed cadence (tick n at start + n*interval, no drift) until
   stop? returns true; a tick that runs late skips ahead instead of bunching
-  up. on-sample gets the history."
+  up. on-sample gets the history and the kept events; a sample that raised
+  events carries them under :events (so recordings have them too)."
   [cfg on-sample stop?]
   (let [interval (:interval-ms cfg)]
-    (loop [history [] deadline (+ (System/currentTimeMillis) interval)]
+    (loop [history [] evs [] deadline (+ (System/currentTimeMillis) interval)]
       (let [s (sample/collect cfg (peek history))
+            new-evs (events/detect history s evs)
+            s (cond-> s (seq new-evs) (assoc :events new-evs))
+            evs (ring/push-all evs events/keep-n new-evs)
             history (ring/push history (:history cfg) s)]
-        (on-sample history)
+        (on-sample history evs)
         (let [stopped (loop []
                         (let [left (- deadline (System/currentTimeMillis))]
                           (cond (stop?) true
@@ -69,7 +74,7 @@
               next-deadline (if (> (- now deadline) interval)
                               (+ now interval)
                               (+ deadline interval))]
-          (when-not stopped (recur history next-deadline)))))))
+          (when-not stopped (recur history evs next-deadline)))))))
 
 (defn- with-monitor
   "Lock, start macmon, open the record file; always clean up."
@@ -94,19 +99,28 @@
               restore! #(when (compare-and-set! restored false true) (tty/leave! term))
               size (atom (tty/term-size))
               tick (atom 0)
-              quit (atom false)]
+              quit (atom false)
+              all-events? (atom false)]
           (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (restore!) (lock/release!) (macmon/stop!))))
           (try
             (run-loop cfg
-                      (fn [history]
+                      (fn [history evs]
                         (when rec (record/append! rec (peek history)))
                         (when (zero? (mod (swap! tick inc) 5)) (reset! size (tty/term-size)))
                         (let [[h w] @size
-                              ls (vec (tty/lines history {:width w :recording (:file rec)}))
+                              ;; e: show as many events as fit (charts give way)
+                              event-n (if @all-events? (max 3 (- h 14)) 3)
+                              ls (vec (tty/lines history {:width w :recording (:file rec)
+                                                          :events evs :event-n event-n}))
                               ch (tty/charts history {:width w :height h :row (+ 2 (count ls)) :gfx (:gfx term)})]
                           (print (tty/frame (cond-> ls ch (conj (:label ch))) w (:escape ch))))
                         (flush))
-                      (fn [] (when (#{\q \Q} (tty/key-pressed)) (reset! quit true)) @quit))
+                      (fn []
+                        (case (tty/key-pressed)
+                          (\q \Q) (reset! quit true)
+                          (\e \E) (swap! all-events? not)
+                          nil)
+                        @quit))
             (finally (restore!)))))))
   (shutdown-agents))
 
@@ -117,7 +131,7 @@
     (with-monitor cfg
       (fn [rec]
         (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (record/close! rec) (lock/release!) (macmon/stop!))))
-        (run-loop cfg (fn [history] (record/append! rec (peek history))) (constantly false)))))
+        (run-loop cfg (fn [history _] (record/append! rec (peek history))) (constantly false)))))
   (shutdown-agents))
 
 (def once (usage-error once*))

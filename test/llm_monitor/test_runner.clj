@@ -1,5 +1,6 @@
 (ns llm-monitor.test-runner
   (:require [clojure.test :as t]
+            [llm-monitor.events-test]
             [llm-monitor.main-test]
             [llm-monitor.render.kitty-test]
             [llm-monitor.render.tty-test]
@@ -10,7 +11,7 @@
             [llm-monitor.sources.therm-test]))
 
 (def test-nses
-  '[llm-monitor.main-test llm-monitor.render.kitty-test llm-monitor.render.tty-test llm-monitor.ring-test
+  '[llm-monitor.events-test llm-monitor.main-test llm-monitor.render.kitty-test llm-monitor.render.tty-test llm-monitor.ring-test
     llm-monitor.sources.macmon-test llm-monitor.sources.mem-test
     llm-monitor.sources.omlx-test llm-monitor.sources.therm-test])
 

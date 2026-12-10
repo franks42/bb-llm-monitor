@@ -359,6 +359,26 @@ No licence file, so ideas only, no code. What fits an LLM monitor:
 - **`--dump`** equals our `bb once`; its `--no-network` matches our "skip the costly sources" idea (`macmon`
   off, pmset less often) for a lower-CPU mode.
 
+### 13.2 A read-only MCP server for the monitor (2026-12-09)
+
+Prompted by json-render's MCP Apps integration (json-render.dev/docs/api/mcp). json-render itself doesn't fit:
+React/Node/npm, nothing for terminals, and our web dashboard (phase 2) already takes the same data-driven
+approach with Scittle/Replicant over SSE.
+
+The idea: a small **read-only MCP server** so agents (Claude Code, pi, Swival) can ask the monitor about the
+machine instead of guessing:
+
+- Tools, for example: `status` (oMLX up, model loaded, active/waiting, live gen/prefill tok/s, model memory),
+  `health` (memory pressure, swap used and swap traffic, thermal level, throttling), `events` (the recent
+  events log, so an agent can explain a slowdown it saw).
+- Use: an agent checks before starting a long run (busy? swapping? throttled?), or explains afterwards why a
+  benchmark dipped.
+- Optional later: as an **MCP App**, the same tool could return a small live status card that Claude desktop
+  and other MCP Apps clients show in the chat.
+- Fits the rules: read-only, local only (stdio), the API key never in a result. It reads what the running
+  monitor already collects (shared state or the lock holder) instead of polling oMLX a second time.
+- Overlaps §3.5 (agent activity, phase 3): ask Frank before building, as that section says.
+
 ## Decisions
 
 - 2026-12-08: Renamed `HANDOFF.md` → `llm-monitor-design.md`; it is the living design + decisions doc.

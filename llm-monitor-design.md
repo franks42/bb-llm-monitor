@@ -379,6 +379,18 @@ machine instead of guessing:
   monitor already collects (shared state or the lock holder) instead of polling oMLX a second time.
 - Overlaps §3.5 (agent activity, phase 3): ask Frank before building, as that section says.
 
+**Order (decided 2026-12-11): state file + CLI first, MCP later and optional.**
+
+1. **State file:** the running monitor writes its latest sample and recent events each tick to
+   `~/.local/state/bb-llm-monitor/state.json` (atomic rename, no API key, removed or marked stale on exit).
+   Rates and events need history, so a one-off query can't produce them; the running monitor can.
+2. **CLI:** `llm-mon status --json` and `llm-mon events` read that file: instant, no second oMLX poll, testable,
+   and usable by any agent with a shell (Claude Code, pi, Swival) plus Frank by hand. Agents learn about it from
+   a line in CLAUDE.md/AGENTS.md or a skill. If no monitor runs, fall back to `bb once` (no rates or events).
+3. **MCP (only if needed):** a thin stdio wrapper over the same file, for clients without a shell or for the
+   MCP App status card. Costs: hand-written JSON-RPC in bb (no SDK), per-client registration, tool
+   definitions in every session's context.
+
 ## Decisions
 
 - 2026-12-08: Renamed `HANDOFF.md` → `llm-monitor-design.md`; it is the living design + decisions doc.
@@ -404,3 +416,4 @@ machine instead of guessing:
 - 2026-12-09: `~/.local/bin/llm-mon` symlinks `bin/llm-mon` — on PATH for any terminal.
 - 2026-12-09: oMLX GETs use an HTTP/1.1 client — the default h2c upgrade attempt made uvicorn log a warning on every poll.
 - 2026-12-09: Events are derived from consecutive samples (pure `events/detect`), not a separate poller — no extra cost, testable, and recordings carry them.
+- 2026-12-11: Agent access starts as a state file + `llm-mon status`/`events` CLI; MCP is an optional thin wrapper later — cheaper, testable, works for every shell-based agent (§13.2).

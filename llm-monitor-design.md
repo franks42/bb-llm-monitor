@@ -400,7 +400,7 @@ also as `llm-mon status` / `llm-mon events`.
   (`monitor` or `once`), `monitor-pid` and `age-ms`. With a monitor running it answers in ~0.05 s; without one
   it takes a one-off sample in ~1.3 s and says so.
 - `events` only reads the file: with no monitor it says events are only kept by a running monitor.
-- Not done yet: the line in CLAUDE.md/AGENTS.md that tells agents about it (step 2's last part); MCP (step 3).
+- ~~Not done yet: the line in CLAUDE.md/AGENTS.md that tells agents about it (step 2's last part)~~ — added to `~/.claude/CLAUDE.md` 2026-12-12 ("Local LLM machine health"). Still not done: MCP (step 3).
 
 ## Decisions
 

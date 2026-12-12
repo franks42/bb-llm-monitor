@@ -170,6 +170,10 @@ CPU 34%  GPU 97%  CPU 9 W  GPU 39 W  temp 82 °C   ▁▂▅▇█▇▇
   gen/prefill (live from the admin API, else session averages and a "live n/a" note), last completed request
   (from `/api/status` deltas), model memory bar, macOS memory, thermal, CPU/GPU/power, temps/fans + GPU
   sparkline, clock + recording file. `lines` is pure and tested (`test/llm_monitor/render/tty_test.clj`).
+- **Change-only redraw (2026-12-12),** after Frank saw a flicker every ~2 s: `tty/render` diffs against the last
+  frame and writes only changed lines (a full redraw only on the first frame, a resize or a line-count change;
+  nothing at all when nothing changed). Each chart is re-sent only when its pixel checksum changes, and a changed
+  chart is placed under a fresh image id before the old id is deleted, so it never blinks out between frames.
 - **Swap activity and events (2026-12-09):**
   - Swap row: used / total, swap-in and swap-out rates (bytes/s, from `vm_stat` `Swapins`/`Swapouts` deltas),
     a sparkline of in + out, and page-ins/s. Yellow above 1 MB/s, red above 10 MB/s. Rates also in each sample

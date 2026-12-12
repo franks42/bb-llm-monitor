@@ -21,6 +21,9 @@ Design and decisions: [llm-monitor-design.md](llm-monitor-design.md).
   In terminals with the kitty graphics protocol (Rex, Ghostty) it adds charts below the text.
 - `bb record [FILE] [--interval MS] [--json]` — append one sample per tick (EDN, or JSONL for `.jsonl`/`--json`).
   Without FILE: `~/.local/state/bb-llm-monitor/<timestamp>.jsonl`.
+- `bb status [--json]` (or `llm-mon status`) — is oMLX busy, how fast, is the Mac swapping or throttled? Reads the
+  running monitor's `~/.local/state/bb-llm-monitor/state.json`; without a monitor it takes one sample (no rates).
+- `bb events [-n N] [--json]` (or `llm-mon events`) — recent events from the running monitor.
 - Only one `tty`/`record` runs at a time (lock in `~/.local/state/bb-llm-monitor/`).
 - `bb test` — parser tests against fixtures.
 - Rex: `rex do llm_monitor` opens (or focuses) the monitor pane below the current one.

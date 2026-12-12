@@ -2,7 +2,11 @@
 # llm-mon: show the bb-llm-monitor panel.
 # Inside Rex: open (or focus) the shared monitor pane below this one, like shift+cmd+m.
 # Elsewhere: run the panel in this terminal. Extra arguments go to `bb tty`.
-root=$(cd "$(dirname "$0")/.." && pwd)
+# `llm-mon status [--json]` and `llm-mon events [-n N] [--json]` query the running monitor.
+root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+case "$1" in
+  status|events) cmd=$1; shift; exec bb --config "$root/bb.edn" "$cmd" "$@" ;;
+esac
 if [ -n "$REX_BLOCK" ] && [ $# -eq 0 ] && command -v rex >/dev/null 2>&1; then
   exec rex do llm_monitor
 fi

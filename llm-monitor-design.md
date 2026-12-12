@@ -391,6 +391,17 @@ machine instead of guessing:
    MCP App status card. Costs: hand-written JSON-RPC in bb (no SDK), per-client registration, tool
    definitions in every session's context.
 
+**Built 2026-12-12 (steps 1 and 2):** `src/llm_monitor/state.clj`; `bb status [--json]`, `bb events [-n N] [--json]`,
+also as `llm-mon status` / `llm-mon events`.
+
+- The file holds `{pid, interval-ms, written-at, sample, events}` (mode 600). It counts as stale when its writer
+  has exited or it is older than 5 ticks (at least 5 s); `tty`/`record` delete it on exit.
+- `status` prints a short summary (oMLX, speed, memory/swap, thermal, source); `--json` adds `source`
+  (`monitor` or `once`), `monitor-pid` and `age-ms`. With a monitor running it answers in ~0.05 s; without one
+  it takes a one-off sample in ~1.3 s and says so.
+- `events` only reads the file: with no monitor it says events are only kept by a running monitor.
+- Not done yet: the line in CLAUDE.md/AGENTS.md that tells agents about it (step 2's last part); MCP (step 3).
+
 ## Decisions
 
 - 2026-12-08: Renamed `HANDOFF.md` → `llm-monitor-design.md`; it is the living design + decisions doc.
@@ -417,3 +428,4 @@ machine instead of guessing:
 - 2026-12-09: oMLX GETs use an HTTP/1.1 client — the default h2c upgrade attempt made uvicorn log a warning on every poll.
 - 2026-12-09: Events are derived from consecutive samples (pure `events/detect`), not a separate poller — no extra cost, testable, and recordings carry them.
 - 2026-12-11: Agent access starts as a state file + `llm-mon status`/`events` CLI; MCP is an optional thin wrapper later — cheaper, testable, works for every shell-based agent (§13.2).
+- 2026-12-12: `llm-mon` resolves its own symlink — via `~/.local/bin` it looked for `bb.edn` in `~/.local`, so the symlink only worked inside Rex.

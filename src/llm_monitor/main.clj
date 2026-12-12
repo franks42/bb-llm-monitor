@@ -1,5 +1,6 @@
 (ns llm-monitor.main
-  (:require [clojure.pprint :as pp]
+  (:require [cheshire.core :as json]
+            [clojure.pprint :as pp]
             [llm-monitor.config :as config]
             [llm-monitor.events :as events]
             [llm-monitor.lock :as lock]
@@ -7,11 +8,12 @@
             [llm-monitor.render.tty :as tty]
             [llm-monitor.ring :as ring]
             [llm-monitor.sample :as sample]
+            [llm-monitor.state :as state]
             [llm-monitor.sources.macmon :as macmon]))
 
 (defn parse-args
-  "Flags: --url URL, --interval MS, --record [FILE], --json, and one
-  positional FILE (for `bb record`)."
+  "Flags: --url URL, --interval MS, --record [FILE], --json, -n N (events),
+  and one positional FILE (for `bb record`)."
   [args]
   (loop [[a & more] args, opts {}]
     (cond
@@ -19,6 +21,7 @@
       (= a "--url") (recur (rest more) (assoc opts :omlx-url (first more)))
       (= a "--interval") (recur (rest more) (assoc opts :interval-ms (parse-long (first more))))
       (= a "--json") (recur more (assoc opts :json? true))
+      (= a "-n") (recur (rest more) (assoc opts :n (parse-long (str (first more)))))
       (= a "--no-graphics") (recur more (assoc opts :graphics? false))
       (= a "--record") (if (and (first more) (not (.startsWith ^String (first more) "--")))
                          (recur (rest more) (assoc opts :record (first more)))
@@ -40,16 +43,60 @@
   (binding [*out* *err*] (println msg))
   (System/exit 1))
 
+(defn- one-sample
+  "Collect a single sample, with macmon if enabled (no rates: no history)."
+  [cfg]
+  (when (:macmon? cfg)
+    (macmon/start! (:interval-ms cfg))
+    (macmon/await-first! (+ (:interval-ms cfg) 1500)))
+  (try (sample/collect cfg nil)
+       (finally (macmon/stop!))))
+
 (defn- once* [args]
   (let [cfg (config/load-config (parse-args args))]
-    (when (:macmon? cfg)
-      (macmon/start! (:interval-ms cfg))
-      (macmon/await-first! (+ (:interval-ms cfg) 1500)))
-    (try
-      (pp/pprint (sample/collect cfg nil))
-      (finally
-        (macmon/stop!)
-        (shutdown-agents)))))
+    (try (pp/pprint (one-sample cfg))
+         (finally (shutdown-agents)))))
+
+(defn- current
+  "The running monitor's snapshot, or a one-off sample when none is fresh.
+  Returns {:snap snap-or-nil :sample s :events evs :source label :live? bool}."
+  [cfg]
+  (let [snap (state/read-state)]
+    (if (and snap (not (:stale? snap)))
+      {:snap snap :sample (:sample snap) :events (:events snap) :live? true
+       :source (state/source-label snap)}
+      {:snap snap :sample (one-sample cfg) :events [] :live? false
+       :source (state/source-label snap)})))
+
+(defn- status* [args]
+  (let [opts (parse-args args)
+        cfg (config/load-config (dissoc opts :file :json? :n))
+        {:keys [snap sample source live?]} (current cfg)
+        summ (state/summary sample)]
+    (if (:json? opts)
+      (println (json/generate-string
+                (assoc summ :source (if live? "monitor" "once") :source-detail source
+                       :monitor-pid (when live? (:pid snap))
+                       :age-ms (when live? (- (System/currentTimeMillis) (:written-at snap))))
+                {:pretty true}))
+      (doseq [l (state/text-lines summ source)] (when l (println l)))))
+  (shutdown-agents))
+
+(defn- events* [args]
+  (let [opts (parse-args args)
+        snap (state/read-state)
+        fresh? (and snap (not (:stale? snap)))
+        evs (cond->> (:events snap) (:n opts) (take-last (:n opts)))]
+    (if (:json? opts)
+      (println (json/generate-string {:source (if fresh? "monitor" "none")
+                                      :stale (boolean (and snap (:stale? snap)))
+                                      :events (vec evs)}
+                                     {:pretty true}))
+      (cond
+        (nil? snap) (println "no monitor running: events are only kept by a running monitor (bb tty or bb record)")
+        (empty? evs) (println (str "events: none yet" (when (:stale? snap) " (state is stale)")))
+        :else (do (when (:stale? snap) (println "(state is stale: the monitor that wrote these has stopped)"))
+                  (doseq [e evs] (println (state/event-line e))))))))
 
 (defn- run-loop
   "Poll on a fixed cadence (tick n at start + n*interval, no drift) until
@@ -65,6 +112,8 @@
             evs (ring/push-all evs events/keep-n new-evs)
             history (ring/push history (:history cfg) s)]
         (on-sample history evs)
+        (try (state/write! (state/snapshot s evs interval))
+             (catch Exception _ nil))
         (let [stopped (loop []
                         (let [left (- deadline (System/currentTimeMillis))]
                           (cond (stop?) true
@@ -83,7 +132,7 @@
     (die (str "bb-llm-monitor is already running (pid " pid "); lock " lock/lock-file)))
   (let [rec (when-let [f (:record cfg)]
               (record/open (if (= f :default) (record/default-file) f) (:json? cfg)))
-        cleanup (fn [] (macmon/stop!) (some-> rec record/close!) (lock/release!))]
+        cleanup (fn [] (macmon/stop!) (some-> rec record/close!) (state/remove!) (lock/release!))]
     (when (:macmon? cfg)
       (macmon/start! (:interval-ms cfg))
       (macmon/await-first! (+ (:interval-ms cfg) 1500)))
@@ -101,7 +150,7 @@
               tick (atom 0)
               quit (atom false)
               all-events? (atom false)]
-          (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (restore!) (lock/release!) (macmon/stop!))))
+          (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (restore!) (state/remove!) (lock/release!) (macmon/stop!))))
           (try
             (run-loop cfg
                       (fn [history evs]
@@ -130,10 +179,12 @@
         cfg (config/load-config (-> opts (dissoc :file) (assoc :record f)))]
     (with-monitor cfg
       (fn [rec]
-        (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (record/close! rec) (lock/release!) (macmon/stop!))))
+        (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (record/close! rec) (state/remove!) (lock/release!) (macmon/stop!))))
         (run-loop cfg (fn [history _] (record/append! rec (peek history))) (constantly false)))))
   (shutdown-agents))
 
 (def once (usage-error once*))
 (def tty (usage-error tty*))
 (def record (usage-error record*))
+(def status (usage-error status*))
+(def events (usage-error events*))

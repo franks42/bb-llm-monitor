@@ -7,6 +7,10 @@
           :task (main/tty *command-line-args*)}
   record {:doc "Append one sample per tick to FILE (EDN, or JSONL for .jsonl/--json). [FILE] [--interval MS] [--json]"
           :task (main/record *command-line-args*)}
+  status {:doc "Is oMLX busy, how fast, is the Mac swapping or throttled? Reads the running monitor's state, else takes one sample. [--json]"
+          :task (main/status *command-line-args*)}
+  events {:doc "Recent events from the running monitor. [-n N] [--json]"
+          :task (main/events *command-line-args*)}
   test   {:doc "Run parser tests against fixtures"
           :extra-paths ["test"]
           :requires ([llm-monitor.test-runner :as tr])

@@ -149,7 +149,8 @@
               size (atom (tty/term-size))
               tick (atom 0)
               quit (atom false)
-              all-events? (atom false)]
+              all-events? (atom false)
+              screen (atom nil)]
           (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable (fn [] (restore!) (state/remove!) (lock/release!) (macmon/stop!))))
           (try
             (run-loop cfg
@@ -161,9 +162,10 @@
                               event-n (if @all-events? (max 3 (- h 14)) 3)
                               ls (vec (tty/lines history {:width w :recording (:file rec)
                                                           :events evs :event-n event-n}))
-                              ch (tty/charts history {:width w :height h :row (+ 2 (count ls)) :gfx (:gfx term)})]
-                          (print (tty/frame (cond-> ls ch (conj (:label ch))) w (:escape ch))))
-                        (flush))
+                              ch (tty/charts history {:width w :height h :row (+ 2 (count ls)) :gfx (:gfx term)})
+                              [out st] (tty/render @screen (cond-> ls ch (conj (:label ch))) [h w] (:images ch))]
+                          (reset! screen st)
+                          (when (seq out) (print out) (flush))))
                       (fn []
                         (case (tty/key-pressed)
                           (\q \Q) (reset! quit true)

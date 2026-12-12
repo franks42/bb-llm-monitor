@@ -174,8 +174,8 @@
   (mapcat #(vector % %) xs))
 
 (defn charts
-  "When graphics are on and there is room: {:label line, :escape string that
-  draws two charts at row (1-based) of the screen}. Left: live gen tok/s
+  "When graphics are on and there is room: {:label line, :images [...]}, two
+  charts to show at row (1-based) of the screen (`render` places them). Left: live gen tok/s
   when the admin API answers, else GPU %. Right: CPU (orange) / GPU (green)
   temperature, 30–110 °C."
   [history {:keys [width height row gfx]}]
@@ -193,8 +193,8 @@
                     (kitty/series! (double-up (temp :cpu-temp-c)) 80.0 [240 160 60]))]
       {:label (str (dim (format (str "%-" half "s") (if admin? (format "gen tok/s (0–%.0f)" left-max) "GPU % (0–100)")))
                    "  " (dim "temp °C (30–110): ") (sgr "33" "CPU") (dim " / ") (green "GPU"))
-       :escape (str esc row ";1H" (kitty/place left 1 half chart-rows)
-                    esc row ";" (+ half 3) "H" (kitty/place right 2 half chart-rows))})))
+       :images [{:slot 0 :row row :col 1 :canvas left :cols half :rows chart-rows}
+                {:slot 1 :row row :col (+ half 3) :canvas right :cols half :rows chart-rows}]})))
 
 ;; --- terminal I/O
 
@@ -212,14 +212,40 @@
   [l width]
   (if (<= (visible-length l) width) l (subs (strip-ansi l) 0 (max 0 width))))
 
-(defn frame
-  "One redraw: synchronized update, home, each line cut to width and cleared
-  to its end, clear below, then any graphics escape (positions itself)."
-  ([ls width] (frame ls width nil))
-  ([ls width graphics]
-   (str esc "?2026h" esc "H"
-        (str/join "\r\n" (map #(str (fit % width) esc "K") ls))
-        esc "J" graphics esc "?2026l")))
+(defn- image-id
+  "Two ids per chart slot, used in turn: the new image is placed before the
+  old one is deleted, so a chart never blinks out between frames."
+  [slot flip] (+ 1 (* 2 slot) (if flip 1 0)))
+
+(defn render
+  "Escape string for the next screen, and the state to pass next time.
+  Writes only what changed: a full redraw (home, every line, clear below) the
+  first time or when the size or line count changes; otherwise just the
+  changed lines. A chart is re-sent only when its pixels changed. Returns
+  [\"\" state] when nothing changed. state: {:lines :size :imgs {slot {:sum :id}}}."
+  [state ls [h w] images]
+  (let [ls (mapv #(fit % w) ls)
+        full? (or (nil? state) (not= [h w] (:size state)) (not= (count ls) (count (:lines state))))
+        text (if full?
+               (str esc "H" (str/join "\r\n" (map #(str % esc "K") ls)) esc "J")
+               (apply str (keep-indexed (fn [i l] (when (not= l (get-in state [:lines i]))
+                                                    (str esc (inc i) ";1H" l esc "K")))
+                                        ls)))
+        old-imgs (:imgs state)
+        img-steps (for [{:keys [slot row col canvas cols rows]} images
+                        :let [sum [(kitty/checksum canvas) row col cols rows]
+                              prev (get old-imgs slot)]]
+                    (if (and (not full?) prev (= sum (:sum prev)))
+                      {:slot slot :keep prev}
+                      (let [id (image-id slot (= (:id prev) (image-id slot false)))]
+                        {:slot slot :keep {:sum sum :id id}
+                         :out (str esc row ";" col "H" (kitty/place canvas id cols rows)
+                                   (when prev (kitty/delete-id (:id prev))))})))
+        new-imgs (into {} (map (juxt :slot :keep)) img-steps)
+        gone (for [[slot {:keys [id]}] old-imgs :when (not (contains? new-imgs slot))] (kitty/delete-id id))
+        body (str text (apply str (keep :out img-steps)) (apply str gone))]
+    [(if (str/blank? body) "" (str esc "?2026h" body esc "?2026l"))
+     {:lines ls :size [h w] :imgs new-imgs}]))
 
 (defn- probe-graphics
   "Ask the terminal (already in -icanon -echo min 0 mode) for kitty graphics

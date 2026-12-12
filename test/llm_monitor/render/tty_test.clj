@@ -1,6 +1,6 @@
 (ns llm-monitor.render.tty-test
   (:require [clojure.string :as str]
-            [clojure.test :refer [deftest is]]
+            [clojure.test :refer [deftest is testing]]
             [llm-monitor.render.tty :as tty]))
 
 (deftest sparkline
@@ -52,10 +52,41 @@
         opts {:width 100 :height 30 :row 12}]
     (is (nil? (tty/charts h (assoc opts :gfx {:kitty? false}))))
     (is (nil? (tty/charts h (assoc opts :height 12 :gfx {:kitty? true :cell-w 8 :cell-h 16}))) "no room")
-    (let [{:keys [label escape]} (tty/charts h (assoc opts :gfx {:kitty? true :cell-w 8 :cell-h 16}))]
+    (let [{:keys [label images]} (tty/charts h (assoc opts :gfx {:kitty? true :cell-w 8 :cell-h 16}))]
       (is (str/includes? (tty/strip-ansi label) "gen tok/s"))
-      (is (str/includes? escape "\u001b_Ga=T,f=32,o=z,s=392,v=64,i=1"))
-      (is (str/includes? escape ",i=2,")))))
+      (is (= [0 1] (map :slot images)))
+      (is (= [[12 1] [12 52]] (map (juxt :row :col) images)))
+      (is (= [392 64] ((juxt :w :h) (:canvas (first images))))))))
+
+(deftest render-writes-only-changes
+  (let [size [30 40]
+        [out1 st1] (tty/render nil ["a" "b" "c"] size nil)
+        [out2 st2] (tty/render st1 ["a" "b" "c"] size nil)
+        [out3 _] (tty/render st2 ["a" "B" "c"] size nil)
+        [out4 _] (tty/render st2 ["a" "b"] size nil)]
+    (is (str/includes? out1 "\u001b[J") "first frame is a full redraw")
+    (is (= "" out2) "nothing changed: nothing written")
+    (is (str/includes? out3 "\u001b[2;1HB\u001b[K") "only line 2")
+    (is (not (str/includes? out3 "\u001b[J")))
+    (is (not (str/includes? out3 "\u001b[1;1H")))
+    (is (str/includes? out4 "\u001b[J") "line count changed: full redraw")))
+
+(deftest render-resends-charts-only-when-pixels-change
+  (let [h (vec (repeat 30 up-sample))
+        opts {:width 100 :height 30 :row 12 :gfx {:kitty? true :cell-w 8 :cell-h 16}}
+        imgs (:images (tty/charts h opts))
+        imgs2 (:images (tty/charts (assoc h 29 (assoc-in up-sample [:hw :gpu-temp-c] 105.0)) opts))
+        size [30 100]
+        [out1 st1] (tty/render nil ["x"] size imgs)
+        [out2 st2] (tty/render st1 ["x"] size imgs)
+        [out3 _] (tty/render st2 ["x"] size imgs2)]
+    (is (and (str/includes? out1 ",i=1,") (str/includes? out1 ",i=3,")))
+    (is (= "" out2) "same pixels: no re-send")
+    (testing "changed chart: new id placed, then the old one deleted"
+      (is (str/includes? out3 ",i=4,"))
+      (is (str/includes? out3 "a=d,d=I,i=3,"))
+      (is (< (str/index-of out3 ",i=4,") (str/index-of out3 "a=d,d=I,i=3,")))
+      (is (not (str/includes? out3 "a=d,d=I,i=1,")) "unchanged chart left alone"))))
 
 (deftest swap-and-events
   (let [s (update up-sample :mem merge {:swap-used (* 15 1024 1024 1024) :swap-total (* 17 1024 1024 1024)

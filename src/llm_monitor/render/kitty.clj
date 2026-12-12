@@ -101,6 +101,16 @@
 
 (def delete-all "\u001b_Ga=d,d=A,q=2\u001b\\")
 
+(defn delete-id
+  "Escape that deletes image id and its placements (and frees its data)."
+  [id]
+  (str "\u001b_Ga=d,d=I,i=" id ",q=2\u001b\\"))
+
+(defn checksum
+  "CRC32 of the canvas pixels: equal pixels → equal checksum."
+  [{:keys [^bytes px]}]
+  (let [crc (java.util.zip.CRC32.)] (.update crc px) (.getValue crc)))
+
 ;; --- PNG export (for tests / looking at a chart outside a terminal)
 
 (defn png-bytes

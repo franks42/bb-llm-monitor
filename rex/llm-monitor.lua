@@ -1,8 +1,10 @@
 -- bb-llm-monitor: Rex action `llm_monitor`.
 -- Loaded from ~/.config/rex/init.lua with
 --   dofile(".../bb-llm-monitor/rex/llm-monitor.lua").setup{ key = nil }
--- Finds a pane labelled "llm-monitor" in this session and focuses it;
--- otherwise splits the focused pane and runs the monitor below it.
+-- Finds a pane labelled "llm-monitor" in this session and focuses it; if the
+-- monitor there has exited (e.g. Rex restored the pane as a plain shell),
+-- starts it again in that pane. Otherwise splits the focused pane and runs
+-- the monitor below it.
 -- The monitor itself knows nothing about Rex.
 
 local M = {}
@@ -10,6 +12,16 @@ local M = {}
 local LABEL = "llm-monitor"
 local SHELL = "com.superlogical.terminal.shell"
 local DEFAULT_ROOT = os.getenv("HOME") .. "/Development/bb-llm-monitor"
+-- Actions don't get Rex's own folder on PATH, so name the rex CLI in full.
+local DEFAULT_REX = os.getenv("HOME")
+  .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+-- True when the pane's foreground program is not the monitor (bb).
+local function monitor_gone(ctx, block_id)
+  local p = rex.call("block.method", { session_id = ctx.session_id, block_id = block_id, method = "process" })
+  local fg = type(p) == "table" and p.foreground or nil
+  return fg == nil or fg.name ~= "bb"
+end
 
 local function find_monitor(ctx)
   local listed = rex.session.list_blocks{ session_id = ctx.session_id }
@@ -24,6 +36,7 @@ function M.setup(opts)
   opts = opts or {}
   local bb = opts.bb or "/opt/homebrew/bin/bb"
   local root = opts.root or DEFAULT_ROOT
+  local rexbin = opts.rex or DEFAULT_REX
 
   rex.action{
     name = "llm_monitor",
@@ -34,12 +47,21 @@ function M.setup(opts)
     args = { ratio = "number?", command = "string?" },
     run = function(ctx, args)
       args = args or {}
+      local command = { bb, "--config", root .. "/bb.edn", "tty" }
       local existing = find_monitor(ctx)
       if existing ~= nil then
+        if monitor_gone(ctx, existing) then
+          -- Type the command at the pane's shell prompt (rex send, then Enter).
+          -- Detached, as the leaf plugin does: an action shouldn't wait on rex itself.
+          local line = table.concat(command, " ")
+          local _, err = rex.exec.start({ "sh", "-c", '"$3" send -b "$1" "$2" && "$3" send-key -b "$1" enter',
+                                          "llm-monitor", existing, line, rexbin },
+                                        { env = { REX_SESSION = ctx.session_id or "" }, detach = true })
+          if err ~= nil then error("llm-monitor: couldn't restart the monitor: " .. tostring(err), 0) end
+        end
         rex.session.focus_block{ block_id = existing }
         return
       end
-      local command = { bb, "--config", root .. "/bb.edn", "tty" }
       if args.command ~= nil and args.command ~= "" then
         command = { "sh", "-c", args.command }   -- for testing the placement
       end

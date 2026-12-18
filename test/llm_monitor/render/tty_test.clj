@@ -71,6 +71,11 @@
     (is (not (str/includes? out3 "\u001b[1;1H")))
     (is (str/includes? out4 "\u001b[J") "line count changed: full redraw")))
 
+(deftest render-never-scrolls
+  (let [[out st] (tty/render nil ["1" "2" "3" "4" "5"] [3 40] nil)]
+    (is (= ["1" "2" "3"] (:lines st)) "cut to the pane's rows")
+    (is (not (str/includes? out "4")))))
+
 (deftest render-resends-charts-only-when-pixels-change
   (let [h (vec (repeat 30 up-sample))
         opts {:width 100 :height 30 :row 12 :gfx {:kitty? true :cell-w 8 :cell-h 16}}

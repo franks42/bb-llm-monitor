@@ -5,7 +5,8 @@
   (:require [babashka.process :as p]
             [clojure.string :as str]
             [llm-monitor.events :as events]
-            [llm-monitor.render.kitty :as kitty]))
+            [llm-monitor.render.kitty :as kitty]
+            [llm-monitor.render.theme :as theme]))
 
 ;; --- ANSI
 
@@ -177,7 +178,8 @@
   "When graphics are on and there is room: {:label line, :images [...]}, two
   charts to show at row (1-based) of the screen (`render` places them). Left: live gen tok/s
   when the admin API answers, else GPU %. Right: CPU (orange) / GPU (green)
-  temperature, 30–110 °C."
+  temperature, 30–110 °C. Line colours are the theme's ANSI green and yellow,
+  matching the labels, when the terminal reported them (gfx :theme)."
   [history {:keys [width height row gfx]}]
   (when (and (:kitty? gfx) (>= height (+ row chart-rows)) (>= width 40))
     (let [{:keys [cell-w cell-h]} gfx
@@ -187,10 +189,13 @@
           left-xs (map #(get-in % (if admin? [:omlx :gen-tps] [:hw :gpu-pct])) history)
           left-max (if admin? (max 10.0 (reduce max 0.0 (filter number? left-xs))) 100.0)
           temp (fn [k] (map #(some-> (get-in % [:hw k]) (- 30)) history))
-          left (-> (kitty/canvas pw ph) kitty/baseline! (kitty/series! (double-up left-xs) left-max [80 200 120]))
-          right (-> (kitty/canvas pw ph) kitty/baseline!
-                    (kitty/series! (double-up (temp :gpu-temp-c)) 80.0 [80 200 120])
-                    (kitty/series! (double-up (temp :cpu-temp-c)) 80.0 [240 160 60]))]
+          cc (theme/chart-colors (:theme gfx))
+          fill (:fill-alpha cc)
+          left (-> (kitty/canvas pw ph) (kitty/baseline! (:baseline cc))
+                   (kitty/series! (double-up left-xs) left-max (:green cc) :fill-alpha fill))
+          right (-> (kitty/canvas pw ph) (kitty/baseline! (:baseline cc))
+                    (kitty/series! (double-up (temp :gpu-temp-c)) 80.0 (:green cc) :fill-alpha fill)
+                    (kitty/series! (double-up (temp :cpu-temp-c)) 80.0 (:yellow cc) :fill-alpha fill))]
       {:label (str (dim (format (str "%-" half "s") (if admin? (format "gen tok/s (0–%.0f)" left-max) "GPU % (0–100)")))
                    "  " (dim "temp °C (30–110): ") (sgr "33" "CPU") (dim " / ") (green "GPU"))
        :images [{:slot 0 :row row :col 1 :canvas left :cols half :rows chart-rows}
@@ -224,7 +229,9 @@
   changed lines. A chart is re-sent only when its pixels changed. Returns
   [\"\" state] when nothing changed. state: {:lines :size :imgs {slot {:sum :id}}}."
   [state ls [h w] images]
-  (let [ls (mapv #(fit % w) ls)
+  (let [;; never more lines than rows: a line past the bottom would scroll the
+        ;; screen and every later cursor move would land one row off
+        ls (mapv #(fit % w) (take (max 1 h) ls))
         full? (or (nil? state) (not= [h w] (:size state)) (not= (count ls) (count (:lines state))))
         text (if full?
                (str esc "H" (str/join "\r\n" (map #(str % esc "K") ls)) esc "J")
@@ -248,10 +255,10 @@
      {:lines ls :size [h w] :imgs new-imgs}]))
 
 (defn- probe-graphics
-  "Ask the terminal (already in -icanon -echo min 0 mode) for kitty graphics
-  support and cell size; waits up to 500 ms for the DA1 sentinel."
+  "Ask the terminal (already in -icanon -echo min 0 mode) for its theme
+  colours, kitty graphics support and cell size; waits up to 500 ms for the DA1 sentinel."
   []
-  (print kitty/query)
+  (print (str theme/query kitty/query))
   (flush)
   (let [deadline (+ (System/currentTimeMillis) 500)
         sb (StringBuilder.)]
@@ -260,7 +267,7 @@
       (when (and (not (re-find #"\[\?[\d;]*c" (str sb))) (< (System/currentTimeMillis) deadline))
         (Thread/sleep 20)
         (recur)))
-    (kitty/parse-reply (str sb))))
+    (assoc (kitty/parse-reply (str sb)) :theme (theme/parse-reply (str sb)))))
 
 (defn enter!
   "Raw-ish mode, alternate screen, hidden cursor. Returns {:saved stty-state

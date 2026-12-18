@@ -53,23 +53,25 @@
 
 (defn series!
   "Draw values xs (nil = gap) right-aligned, scaled to 0..mx, as a line with
-  a faint fill underneath. color is [r g b]."
-  [{:keys [w h] :as c} xs mx [r g b]]
+  a faint fill underneath (fill-alpha, default 60). color is [r g b]."
+  [{:keys [w h] :as c} xs mx [r g b] & {:keys [fill-alpha] :or {fill-alpha 60}}]
   (let [xs (vec (take-last w xs))
         n (count xs)
         x-of (fn [i] (+ (- w n) i))
         y-of (fn [v] (- (dec h) (int (* (dec (- h 2)) (/ (min (double v) mx) (max mx 1e-9))))))]
     (doseq [i (range n) :let [v (nth xs i)] :when (number? v)]
       (let [x (x-of i) y (y-of v)]
-        (doseq [yy (range (inc y) h)] (blend! c x yy [r g b 60]))
+        (doseq [yy (range (inc y) h)] (blend! c x yy [r g b fill-alpha]))
         (when-let [pv (when (pos? i) (nth xs (dec i)))]
           (when (number? pv) (line! c (x-of (dec i)) (y-of pv) x y [r g b 255])))
         (blend! c x y [r g b 255])))
     c))
 
-(defn baseline! [{:keys [w h] :as c}]
-  (doseq [x (range w)] (blend! c x (dec h) [128 128 128 120]))
-  c)
+(defn baseline!
+  ([c] (baseline! c [128 128 128]))
+  ([{:keys [w h] :as c} [r g b]]
+   (doseq [x (range w)] (blend! c x (dec h) [r g b 160]))
+   c))
 
 ;; --- transmit
 

@@ -174,6 +174,13 @@ CPU 34%  GPU 97%  CPU 9 W  GPU 39 W  temp 82 °C   ▁▂▅▇█▇▇
   frame and writes only changed lines (a full redraw only on the first frame, a resize or a line-count change;
   nothing at all when nothing changed). Each chart is re-sent only when its pixel checksum changes, and a changed
   chart is placed under a fresh image id before the old id is deleted, so it never blinks out between frames.
+  Fixed 2026-12-18: the panel is cut to the pane's rows; in a short pane the lines past the bottom scrolled
+  the screen and later redraws landed one row off.
+- **Theme colours (2026-12-18):** `render/theme.clj` asks for text, background and ANSI green/yellow (OSC 10,
+  11, 4;2, 4;3) in the same probe as kitty graphics. Charts draw in the theme's green and yellow (the colours
+  the text labels already use, since text uses ANSI colours), a baseline between text and background, and a
+  lighter fill on light themes; dark defaults when the terminal doesn't answer. Frank's Rex theme: green
+  `#116329`, yellow `#9d5c00` on white.
 - **Swap activity and events (2026-12-09):**
   - Swap row: used / total, swap-in and swap-out rates (bytes/s, from `vm_stat` `Swapins`/`Swapouts` deltas),
     a sparkline of in + out, and page-ins/s. Yellow above 1 MB/s, red above 10 MB/s. Rates also in each sample
@@ -310,6 +317,10 @@ Commit per milestone with clear messages. Remote: public repo https://github.com
   labelled `llm-monitor` in the session and focuses it, else `rex.session.new_split` below the focused pane
   (ratio 0.25, focus stays on the client). Args: `ratio`, and `command` (placeholder, for testing placement).
   Runs `bb --config <repo>/bb.edn tty`. Key: `setup({ key = "shift+cmd+m" })` in `init.lua`.
+- 2026-12-18: if the `llm-monitor` pane's foreground program isn't `bb` (the monitor exited, or Rex restored
+  the pane as a plain shell after a restart), the action types the command there again (`rex send` +
+  `send-key enter`, detached). Actions don't have Rex's folder on PATH, so `rex` is called by its full path
+  (`setup{ rex = ... }` overrides it).
 
 ### 12.6 Terminal and graphics
 - Not Rex-specific, but not "any terminal" either: target a **modern libghostty-based terminal** (Rex,
@@ -428,7 +439,7 @@ complements llm-mon rather than overlapping. MIT, so code may be reused with att
    **Re-tested 2026-12-18 (Rex 1.0.1, `TERM_PROGRAM=rex`): it answers** OSC 10, 11 and 4 in a fresh pane, in
    `rgb:RRRR/GGGG/BBBB` form ending with ST. Frank's theme is light: background `#ffffff`, text `#1f2328`, colour 1
    (red) `#cf222e`. So the panel's fixed colours and faint chart fills, chosen for a dark background, should be
-   checked on white; deriving them from the replied colours is now possible.
+   checked on white; deriving them from the replied colours is now possible. **Built 2026-12-18** (§6).
 5. **A real Rex plugin** — each part ships as a plugin (`rex-plugin.toml`, `rex/config.lua`) with a configurable
    key (`leader` option) and a launcher entry, instead of our `dofile` line in `~/.config/rex/init.lua`.
 6. **Urgent state in the title, glyph marks in events** — the title shows the most urgent state first (memory

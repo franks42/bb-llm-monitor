@@ -359,7 +359,7 @@ No licence file, so ideas only, no code. What fits an LLM monitor:
   next to the model memory oMLX reports.
 - **Keys**: space pauses (freeze the display to read it), digits pick a card to enlarge, `e` shows events.
 - **Theme colours**: it asks the terminal for its colours (OSC 10/11 queries) and keeps contrast readable;
-  falls back to ANSI 0/7 when the terminal doesn't answer (Rex 1.0.2 doesn't). Our charts use fixed colours.
+  falls back to ANSI 0/7 when the terminal doesn't answer (~~Rex 1.0.2 doesn't~~ — wrong: re-tested 2026-12-18, Rex answers; see §13.3 item 4). Our charts use fixed colours.
 - **`--dump`** equals our `bb once`; its `--no-network` matches our "skip the costly sources" idea (`macmon`
   off, pmset less often) for a lower-CPU mode.
 
@@ -425,6 +425,10 @@ complements llm-mon rather than overlapping. MIT, so code may be reused with att
 4. **Theme colours** — asks the terminal for background/text (OSC 11/10, 300 ms timeout, defaults otherwise) and
    derives every other colour from them (`internal/monitor/color.go`). We noted Rex 1.0.2 didn't answer; rex-stack
    relies on it, so re-test with current Rex.
+   **Re-tested 2026-12-18 (Rex 1.0.1, `TERM_PROGRAM=rex`): it answers** OSC 10, 11 and 4 in a fresh pane, in
+   `rgb:RRRR/GGGG/BBBB` form ending with ST. Frank's theme is light: background `#ffffff`, text `#1f2328`, colour 1
+   (red) `#cf222e`. So the panel's fixed colours and faint chart fills, chosen for a dark background, should be
+   checked on white; deriving them from the replied colours is now possible.
 5. **A real Rex plugin** — each part ships as a plugin (`rex-plugin.toml`, `rex/config.lua`) with a configurable
    key (`leader` option) and a launcher entry, instead of our `dofile` line in `~/.config/rex/init.lua`.
 6. **Urgent state in the title, glyph marks in events** — the title shows the most urgent state first (memory

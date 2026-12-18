@@ -406,6 +406,32 @@ also as `llm-mon status` / `llm-mon events`.
 - `events` only reads the file: with no monitor it says events are only kept by a running monitor.
 - ~~Not done yet: the line in CLAUDE.md/AGENTS.md that tells agents about it (step 2's last part)~~ — added to `~/.claude/CLAUDE.md` 2026-12-12 ("Local LLM machine health"). Still not done: MCP (step 3).
 
+### 13.3 From rex-stack (github.com/tornikegomareli/rex-stack, looked at 2026-12-18)
+
+Tornike Gomareli's Rex plugins for working with coding agents (MIT, Go/Lua/TypeScript). Its agent monitor
+(`internal/monitor/`) shows what each _coding agent_ uses of the machine (CPU, memory, power, network, disk summed
+over the agent's process tree, plus listening ports); it knows nothing about oMLX, tok/s, swap or thermal. It
+complements llm-mon rather than overlapping. MIT, so code may be reused with attribution; in practice we port ideas.
+
+1. **Agent state from Rex** — agents such as Claude Code report a state to Rex (working, blocked/waiting, idle/done,
+   error); one `rex do -e` Lua script reads it for every pane (`block.method` `program_status`, also `process`
+   and `ports`; see `internal/monitor/panes.go`). For us: events like "Claude in X finished" / "pi waits for
+   you", and which agent is driving oMLX while a request is active. This is §3.5 (phase 3): ask Frank first.
+2. **Power per process** — `proc_pid_rusage` (`ri_energy_nj`) gives energy per process, turned into watts
+   (`internal/monitor/proc_darwin.go`). For us: watts of the oMLX process itself. bb can't call libproc, so it
+   needs a small helper or a CLI that exposes it; not a quick win.
+3. **Smoothed numbers** — it samples 10×/s and shows 1-second averages, so numbers flow. For us: a short rolling
+   average for tok/s.
+4. **Theme colours** — asks the terminal for background/text (OSC 11/10, 300 ms timeout, defaults otherwise) and
+   derives every other colour from them (`internal/monitor/color.go`). We noted Rex 1.0.2 didn't answer; rex-stack
+   relies on it, so re-test with current Rex.
+5. **A real Rex plugin** — each part ships as a plugin (`rex-plugin.toml`, `rex/config.lua`) with a configurable
+   key (`leader` option) and a launcher entry, instead of our `dofile` line in `~/.config/rex/init.lua`.
+6. **Urgent state in the title, glyph marks in events** — the title shows the most urgent state first (memory
+   pressure, waiting agents, high CPU); events carry ● ▲ ◆ ○ marks by kind.
+
+Already done the same way: redraw only what changed, in one synchronized update (§6, 2026-12-12).
+
 ## Decisions
 
 - 2026-12-08: Renamed `HANDOFF.md` → `llm-monitor-design.md`; it is the living design + decisions doc.
